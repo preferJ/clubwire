@@ -256,6 +256,6 @@ python -m scripts.init_local_env
 
 ### MVP 수동 선정 및 카카오 로그인
 
-월간 MVP 순위는 유지하며, 선수 상세의 **이달의 MVP선정** 버튼으로 관리자가 수상자와 발표 기사를 확정합니다. [MVP 사용 안내](docs/MANUAL_MVP.md)를 참고하세요.
+월간 MVP 순위는 유지하며, 기록실 **MVP 기록 → 조회할 월 → MVP 선정 · 변경** 버튼으로 관리자가 수상자와 발표 기사를 확정합니다. [MVP 사용 안내](docs/MANUAL_MVP.md)를 참고하세요.
 
 카카오 로그인 후 사용자가 기존 선수를 선택하고 관리자가 연결을 승인합니다. 승인된 해당 일정 참석자만 경기 조작이 가능합니다. 적용 시 `alembic upgrade head`와 프론트 빌드가 필요하며, 앱 키 및 Redirect URI 설정은 [카카오 로그인 설정](docs/KAKAO_LOGIN.md)을 참고하세요.
