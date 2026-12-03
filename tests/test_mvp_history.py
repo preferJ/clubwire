@@ -39,3 +39,34 @@ def test_public_history_months_replacement_and_private_articles(make_club):
     assert 'facts' not in row['winners'][0]
     for invalid in ('bad', '0', '9999'):
         assert api.get('/monthly-mvp/history', params={'year': invalid}, admin=False).status_code == 422
+
+
+def test_month_points_top_three_ties_and_selected_winner(make_club, monkeypatch):
+    from app.services import mvp_service as svc
+    from app.services.mvp_service import MonthRise, MonthPoints, _Step
+    api = make_club('historypoints')
+    today = local_today('Asia/Seoul')
+    ids = [api.ok(api.post('/members', {'name': f'선수{i}'}), 201)['memberId'] for i in range(6)]
+    api.ok(api.post(f'/members/{ids[4]}/monthly-mvp', {'month': today.strftime('%Y-%m')}))
+    points = {}
+    for i, wins in enumerate([10, 9, 8, 8, 1, 20]):
+        steps = [_Step(1, 1, today, 1, 1000, 0), _Step(2, 2, today, 2, 1000, 10)]
+        if i == 5:  # 고득점이어도 참가 조건 미달이면 제외
+            steps = steps[:1]
+        points[ids[i]] = MonthPoints(MonthRise(ids[i], steps), wins=wins)
+    seen = []
+    def monthly(db, club_id, start, end):
+        seen.append((start, end))
+        return points
+    monkeypatch.setattr(svc, 'month_points', monthly)
+    data = api.ok(api.get('/monthly-mvp/history', params={'year': today.year, 'month': today.month}, admin=False))
+    assert len(data['months']) == 1 and len(seen) == 1
+    month = data['months'][0]
+    assert [p['rank'] for p in month['ranking']] == [1, 2, 3, 3]
+    assert [p['memberId'] for p in month['ranking']] == ids[:4]
+    assert month['ranking'][0]['points'] == 30.3
+    assert month['winners'][0]['memberId'] == ids[4]
+    assert month['winners'][0]['points'] == 3.03
+    assert seen[0][0].day == 1 and seen[0][0].month == today.month
+    for invalid in (0, 13):
+        assert api.get('/monthly-mvp/history', params={'year': today.year, 'month': invalid}, admin=False).status_code == 422
