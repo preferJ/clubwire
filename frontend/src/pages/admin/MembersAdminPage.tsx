@@ -1,3 +1,4 @@
+import { MemberSort, useMemberSort } from '../../components/MemberSort'
 // 멤버 관리: 추가 / 이름·등번호 수정 / 비활성화 / 삭제(목록에서만 숨김, 기록은 보존) · 삭제한 선수 복원
 
 import { useState } from 'react'
@@ -23,6 +24,7 @@ type Tab = 'members' | 'deleted'
 
 export function MembersAdminPage() {
   const { api, slug } = useClub()
+  const memberSort = useMemberSort()
   const list = useAsync(() => api.members(true), [api])
   const deleted = useAsync(() => api.deletedMembers(), [api])
   const { busy, run } = useAction()
@@ -85,6 +87,7 @@ export function MembersAdminPage() {
           삭제한 선수 {deleted.data ? deleted.data.length : ''}
         </button>
       </div>
+      <div style={{ padding: '12px 16px' }}><MemberSort value={memberSort} /></div>
       {tab === 'members' ? (
         <main className="page">
           <section className="card stack" style={{ gap: 10 }}>
@@ -107,7 +110,7 @@ export function MembersAdminPage() {
                 등번호는 0~99로 입력하세요. 비우고 저장하면 미지정으로 바뀌어요.
                 쉬는 선수는 활동을 끄고(비활성), 그만둔 선수는 [삭제]하세요. 삭제해도 지난 경기 · 기사 기록은 남아요.
               </p>
-              {list.data.map((m) => (
+              {memberSort.apply(list.data).map((m) => (
                 <MemberRow key={`${m.memberId}-${m.name}-${m.jerseyNumber}`} m={m} onSaved={list.reload} onRemove={() => askRemove(m)} />
               ))}
             </section>
@@ -122,7 +125,7 @@ export function MembersAdminPage() {
           {deleted.error ? <ErrorBox error={deleted.error} onRetry={deleted.reload} /> : !deleted.data ? <Loading />
             : deleted.data.length === 0 ? <Empty>삭제한 선수가 없어요.</Empty> : (
               <section className="section">
-                {deleted.data.map((m) => (
+                {memberSort.apply(deleted.data).map((m) => (
                   <div key={m.memberId} className="list-row member-deleted-row">
                     <span className="member-name-line">
                       {m.jerseyNumber != null ? <span className="member-jersey">{m.jerseyNumber}</span> : null}

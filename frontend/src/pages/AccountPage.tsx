@@ -1,3 +1,4 @@
+import { MemberSort, useMemberSort } from '../components/MemberSort'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { userAuthApi } from '../api/userAuth'
@@ -46,6 +47,7 @@ function AccountConnection({ userId }: { userId: number }) {
   const { api, slug } = useClub()
   const auth = useUserAuth()
   const account = useAsync(() => userAuthApi.account(slug), [slug, userId])
+  const memberSort = useMemberSort()
   const players = useAsync(() => api.members(true), [api])
   const { busy, run } = useAction()
   const [memberId, setMemberId] = useState('')
@@ -99,10 +101,11 @@ function AccountConnection({ userId }: { userId: number }) {
         <p className="notice gray">등록된 선수가 없어요. 관리자에게 선수 등록을 요청해 주세요.</p>
       ) : (
         <>
+          <MemberSort value={memberSort} />
           <label className="field">내 이름
             <select className="input" value={memberId} disabled={busy} onChange={(e) => setMemberId(e.target.value)}>
               <option value="">선수를 선택하세요</option>
-              {players.data.filter((p) => !p.deleted).map((p) => (
+              {memberSort.apply(players.data.filter((p) => !p.deleted)).map((p) => (
                 <option key={p.memberId} value={p.memberId}>{p.name}{p.jerseyNumber != null ? ` · ${p.jerseyNumber}번` : ''}{p.birthYear ? ` · ${p.birthYear}년생` : ''}{!p.active ? ' · 비활성' : ''}</option>
               ))}
             </select>

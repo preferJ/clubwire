@@ -1,3 +1,4 @@
+import { MemberSort, useProfileMemberSort } from '../components/MemberSort'
 import { GameAccessNotice, useSessionAccess } from '../lib/gameAccess'
 // S04 LIVE 관전 + A05 골 기록 · 수정 · 취소(경기 시작 후 확정 전까지 승인된 참석자) + (관리자) A04 경기 진행 · A06 기록 확정/다음 경기
 
@@ -301,6 +302,7 @@ function GoalSheet({ d, teamId, editing, onClose, onDone }: {
   onDone: () => void
 }) {
   const { api } = useClub()
+  const memberSort = useProfileMemberSort()
   const { busy, run } = useAction()
   const idemKey = useMemo(() => newIdempotencyKey(), [])
   const [tid, setTid] = useState(teamId)
@@ -326,9 +328,9 @@ function GoalSheet({ d, teamId, editing, onClose, onDone }: {
   }
 
   const scorerTeam = own ? other : team
-  const scorerOptions = [...scorerTeam.members.map((m) => ({ id: m.memberId as number | 'guest', name: m.name })),
+  const scorerOptions = [...memberSort.apply(scorerTeam.members).map((m) => ({ id: m.memberId as number | 'guest', name: m.name })),
     ...(scorerTeam.guestCount > 0 ? [{ id: 'guest' as const, name: '게스트' }] : [])]
-  const assistOptions = team.members.filter((m) => m.memberId !== scorer)
+  const assistOptions = memberSort.apply(team.members.filter((m) => m.memberId !== scorer))
   // 원정 경기: 원정팀 골(자책 아님)은 점수만, 원정팀 자책골은 득점자 없이 우리 골
   const scoreOnly = (team.opponent && !own) || (own && other.opponent)
   const needScorer = !scoreOnly
@@ -379,6 +381,8 @@ function GoalSheet({ d, teamId, editing, onClose, onDone }: {
         <Switch checked={own} onChange={changeOwn} label="자책골" />
       </div>
 
+      <MemberSort value={memberSort} />
+      {memberSort.profileError ? <ErrorBox error={memberSort.profileError} onRetry={memberSort.profileReload} /> : null}
       {scoreOnly ? (
         <p className="notice gray" style={{ margin: 0 }}>
           {team.opponent ? `${teamLabel(team)}의 골은 득점자 없이 점수만 기록해요.` : `${teamLabel(other)} 자책골로 ${teamLabel(team)}에 1점을 올려요.`}
@@ -429,6 +433,7 @@ function GoalSheet({ d, teamId, editing, onClose, onDone }: {
 /** 출전 명단 수정: 결장(빼기) / 교체 투입(넣기) */
 function RosterSheet({ d, onClose, onChanged }: { d: MatchDetail; onClose: () => void; onChanged: () => void }) {
   const { api } = useClub()
+  const memberSort = useProfileMemberSort()
   const { busy, run } = useAction()
   const [session, setSession] = useState<SessionDetail | null>(null)
   useEffect(() => {
@@ -442,12 +447,14 @@ function RosterSheet({ d, onClose, onChanged }: { d: MatchDetail; onClose: () =>
   return (
     <Sheet open onClose={onClose} labelledBy="roster-title">
       <h2 id="roster-title">{d.status === 'READY' ? '출전 선수 바꾸기' : '출전 명단 수정'}</h2>
+      <MemberSort value={memberSort} />
+      {memberSort.profileError ? <ErrorBox error={memberSort.profileError} onRetry={memberSort.profileReload} /> : null}
       <p className="small muted">골/도움 기록이 있는 선수는 뺄 수 없어요.</p>
       {[d.teamA, d.teamB].filter((t) => !t.opponent).map((t) => (
         <section key={t.sessionTeamId} className="section">
           <h3 className="small" style={{ fontWeight: 700, color: teamColor(t.teamCode) }}>{teamLabel(t)}</h3>
           <div className="row wrap" style={{ gap: 6 }}>
-            {t.members.map((m) => (
+            {memberSort.apply(t.members).map((m) => (
               <button key={m.memberId} type="button" className="name-chip" disabled={busy}
                 onClick={async () => { if (await run(() => api.removeMatchMember(d.matchId, m.memberId), `${m.name} 결장 처리`)) onChanged() }}>
                 {m.name} ✕
@@ -456,7 +463,7 @@ function RosterSheet({ d, onClose, onChanged }: { d: MatchDetail; onClose: () =>
           </div>
           {benchFor(t.sessionTeamId).length ? (
             <div className="row wrap" style={{ gap: 6 }}>
-              {benchFor(t.sessionTeamId).map((m) => (
+              {memberSort.apply(benchFor(t.sessionTeamId)).map((m) => (
                 <button key={m.memberId} type="button" className="name-chip guest" disabled={busy}
                   onClick={async () => { if (await run(() => api.addMatchMember(d.matchId, m.memberId, t.sessionTeamId), `${m.name} 투입`)) onChanged() }}>
                   + {m.name}
