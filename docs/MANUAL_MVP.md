@@ -25,3 +25,9 @@
 - `POST /members/{memberId}/monthly-mvp`: 관리자 선정. 본문은 `{ "month": "YYYY-MM", "replace": false }`입니다. 다른 수상자를 교체할 때 명시적으로 `replace: true`를 보냅니다.
 
 선정 상태 응답에는 `month`, `winners`, `articleId`, `articleStatus`가 포함되고, 선정 응답에는 실제 변경 여부인 `changed`가 추가됩니다.
+
+## 기록실 MVP 기록
+
+공개 기록실의 **MVP 기록** 탭(`/c/{slug}/records?tab=mvp`)에서 연도별 월간 수상자를 확인합니다. 이전/다음 연도로 이동할 수 있고 최신 월부터 표시합니다. 아직 시작하지 않은 달은 숨기며, 지난 달에 선정 기록이 없으면 미선정으로 표시합니다. 기존 공동 수상 이력도 모두 표시하고 취소된 선정·비활성 타이틀은 제외합니다. 공개 상태의 발표 기사만 연결하며, 기사가 없어도 수상 기록은 표시합니다.
+
+공개 API: `GET /api/clubs/{slug}/monthly-mvp/history?year=2026`. 후보 순위 계산과 MVP 선정 기능은 변경하지 않습니다. DB 마이그레이션은 필요 없습니다.
