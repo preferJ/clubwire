@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Article, Award, AwayOverview, MemberStat } from '../api/types'
+import { MvpHistory } from '../components/MvpHistory'
 import { ArticleCard } from '../components/ArticleCard'
 import { AwayMemberTable } from '../components/AwayMemberTable'
 import { Icon } from '../components/Icon'
@@ -11,8 +12,8 @@ import { useClub, useClubEvent } from '../lib/club'
 import { fmtAwardPeriod, fmtAwardValue, fmtDate, fmtShortDate, pct, todayIso, weekRange } from '../lib/format'
 import { useAction, useAsync } from '../lib/hooks'
 
-type RecordsTab = 'stats' | 'away' | 'awards' | 'articles'
-const RECORDS_TABS: RecordsTab[] = ['stats', 'away', 'awards', 'articles']
+type RecordsTab = 'stats' | 'away' | 'awards' | 'mvp' | 'articles'
+const RECORDS_TABS: RecordsTab[] = ['stats', 'away', 'awards', 'mvp', 'articles']
 
 /** 기사 태그 칩(와이어에서 옮겨 옴) */
 const TAGS = ['전체', '마감', '프리뷰', '원정', '이달의 MVP', '복귀', '연승', '결승골', '역전', '타이틀',
@@ -48,6 +49,7 @@ export function RecordsPage() {
         <button type="button" role="tab" aria-selected={tab === 'stats'} onClick={() => setTab('stats')}>개인 기록</button>
         <button type="button" role="tab" aria-selected={tab === 'away'} onClick={() => setTab('away')}>원정</button>
         <button type="button" role="tab" aria-selected={tab === 'awards'} onClick={() => setTab('awards')}>수상 내역</button>
+        <button type="button" role="tab" aria-selected={tab === 'mvp'} onClick={() => setTab('mvp')}>MVP 기록</button>
         <button type="button" role="tab" aria-selected={tab === 'articles'} onClick={() => setTab('articles')}>기사</button>
       </div>
       <main className="page">
@@ -57,6 +59,8 @@ export function RecordsPage() {
           <AwayTab />
         ) : tab === 'awards' ? (
           <AwardsTab />
+        ) : tab === 'mvp' ? (
+          <MvpHistory />
         ) : (
           <ArticlesTab />
         )}

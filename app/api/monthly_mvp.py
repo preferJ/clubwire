@@ -32,3 +32,9 @@ def select_mvp(member_id: int, body: MonthlyMvpSelection, background: Background
     if result["changed"]:
         schedule_articles(background, [result["articleId"]])
     return result
+
+
+@router.get('/monthly-mvp/history', summary='공개: 연도별 월간 MVP 수상 기록')
+def history(year: int = Query(ge=1900, le=9998), club: Club = Depends(club_dep),
+            db: Session = Depends(get_db)):
+    return mvp_service.mvp_history(db, club, year)

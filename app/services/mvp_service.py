@@ -638,3 +638,33 @@ def select_monthly_mvp(db: Session, club: Club, member_id: int, month: str, admi
     db.commit()
     return {"month": month, "winners": [{"memberId": member_id, "name": member.name}],
             "articleId": article.article_id, "articleStatus": article.status, "changed": True}
+
+
+def mvp_history(db: Session, club: Club, year: int) -> dict:
+    """선정 월 기준의 공개 수상 기록. 후보 순위나 취소된 선정은 포함하지 않는다."""
+    rows = db.scalars(select(MemberTitle).join(TitleType, TitleType.title_type_id == MemberTitle.title_type_id)
+        .where(MemberTitle.club_id == club.club_id, TitleType.title_code == MVP_CODE,
+               TitleType.active_yn.is_(True), MemberTitle.cancelled_yn.is_(False),
+               MemberTitle.period_start >= date(year, 1, 1), MemberTitle.period_start < date(year + 1, 1, 1))
+        .order_by(MemberTitle.member_title_id)).all()
+    names = member_names(db, [r.member_id for r in rows])
+    grouped: dict[str, list] = defaultdict(list)
+    for row in rows:
+        grouped[row.period_start.strftime('%Y-%m')].append({
+            'memberTitleId': row.member_title_id, 'memberId': row.member_id,
+            'name': names.get(row.member_id), 'awardMethod': row.award_method})
+    articles = db.scalars(select(AiArticle).where(
+        AiArticle.club_id == club.club_id, AiArticle.article_type == ArticleType.MONTHLY_MVP,
+        AiArticle.published_yn.is_(True), AiArticle.status == ArticleStatus.PUBLISHED,
+        AiArticle.request_json['month'].as_string() >= f'{year:04d}-01',
+        AiArticle.request_json['month'].as_string() <= f'{year:04d}-12')
+        .order_by(AiArticle.article_id.desc())).all()
+    article_ids = {}
+    for article in articles:
+        article_ids.setdefault(article.request_json['month'], article.article_id)
+    today = local_today(club.timezone)
+    return {'year': year, 'months': [
+        {'month': (month := f'{year:04d}-{m:02d}'), 'winners': grouped.get(month, []),
+         'articleId': article_ids.get(month) if grouped.get(month) else None,
+         'future': date(year, m, 1) > today}
+        for m in range(12, 0, -1)]}
