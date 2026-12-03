@@ -1,3 +1,4 @@
+import { MemberSort, useProfileMemberSort } from '../components/MemberSort'
 import { GameAccessNotice, useSessionAccess } from '../lib/gameAccess'
 // S03 일정 상세 (+ 관리자 운영 버튼)
 
@@ -155,11 +156,14 @@ function NoticeBlock({ d, editable, onSaved }: { d: SessionDetail; editable: boo
 }
 
 function Attendees({ d }: { d: SessionDetail }) {
+  const memberSort = useProfileMemberSort()
   return (
     <section className="section">
       <h2 style={{ fontSize: 15, fontWeight: 700 }}>참석 예정 {d.attendees.length + d.guests.length}명</h2>
+      <MemberSort value={memberSort} />
+      {memberSort.profileError ? <ErrorBox error={memberSort.profileError} onRetry={memberSort.profileReload} /> : null}
       <div className="row wrap" style={{ gap: 6 }}>
-        {d.attendees.map((a) => <span key={a.memberId} className="name-chip" style={{ background: 'var(--card)' }}>{a.name}</span>)}
+        {memberSort.apply(d.attendees).map((a) => <span key={a.memberId} className="name-chip" style={{ background: 'var(--card)' }}>{a.name}</span>)}
         {d.guests.map((g) => <span key={g.guestId} className="name-chip guest">{g.name}</span>)}
       </div>
       {d.status === 'OPEN' ? <p className="small muted">팀은 운영진이 [일정확정]하면 공개돼요.</p> : null}

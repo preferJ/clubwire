@@ -1,6 +1,7 @@
+import { MemberSort, useMemberSort } from '../../components/MemberSort'
 // A02 일정 만들기 · 참석 (새 일정 / 모집 중 일정의 참석자 수정)
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../../components/Icon'
 import { ErrorBox, Loading, Stepper, TopBar } from '../../components/ui'
@@ -23,6 +24,7 @@ export function SessionFormPage() {
   const [notice, setNotice] = useState('')
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [guests, setGuests] = useState(0)
+  const memberSort = useMemberSort()
   const [q, setQ] = useState('')
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function SessionFormPage() {
     setGuests(s.guests.length)
   }, [existing.data])
 
-  const list = useMemo(() => (members.data ?? []).filter((m) => m.name.includes(q.trim())), [members.data, q])
+  const list = memberSort.apply((members.data ?? []).filter((m) => m.name.includes(q.trim())))
   const toggle = (id: number) => setPicked((p) => {
     const n = new Set(p)
     if (n.has(id)) n.delete(id)
@@ -101,11 +103,12 @@ export function SessionFormPage() {
             <input type="search" placeholder="이름 검색" aria-label="이름 검색" value={q} onChange={(e) => setQ(e.target.value)}
               style={{ flex: 1, border: 0, outline: 'none', background: 'transparent', fontSize: 15 }} />
           </label>
+          <MemberSort value={memberSort} />
           <div className="grid2" style={{ gap: 6 }}>
             {list.map((m) => (
               <label key={m.memberId} className="check">
                 <input type="checkbox" checked={picked.has(m.memberId)} onChange={() => toggle(m.memberId)} />
-                {m.name}
+                <span>{m.name}<small className="muted" style={{ display: 'block' }}>{m.jerseyNumber != null ? `#${m.jerseyNumber} ` : ''}{m.birthYear ? `${m.birthYear}년생` : ''}</small></span>
               </label>
             ))}
           </div>

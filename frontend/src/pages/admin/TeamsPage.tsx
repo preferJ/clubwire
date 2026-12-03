@@ -1,3 +1,4 @@
+import { MemberSort, useMemberSort } from '../../components/MemberSort'
 // A03 팀 자동 편성 → [일정확정] / 확정 후 수동 변경(지각 추가 · 이동 · 제외)
 // 1팀 = 원정 경기: 참석자 전원이 우리 팀, 상대는 원정팀 목록에서만 고른다(없으면 같은 화면 [직접추가]). 경기마다 출전 선수 선택
 
@@ -160,6 +161,7 @@ type Target = { kind: 'member'; id: number; name: string; teamId: number } | { k
 function ManualEdit({ d, reload }: { d: SessionDetail; reload: () => void }) {
   const { api, slug } = useClub()
   const { busy, run } = useAction()
+  const memberSort = useMemberSort()
   const members = useAsync(() => api.members(), [api])
   const logs = useAsync(() => api.assignmentLogs(d.sessionId), [api, d.sessionId])
   const [target, setTarget] = useState<Target | null>(null)
@@ -170,7 +172,7 @@ function ManualEdit({ d, reload }: { d: SessionDetail; reload: () => void }) {
   const [opponent, setOpponent] = useState<Opponent | null>(null)  // 바꿀 원정팀(목록에서)
 
   const onTeam = new Set(teams.flatMap((t) => t.members.map((m) => m.memberId)))
-  const candidates = (members.data ?? []).filter((m) => !onTeam.has(m.memberId))
+  const candidates = memberSort.apply((members.data ?? []).filter((m) => !onTeam.has(m.memberId)))
   const teamName = (tid: number | null) => teamLabel(d.teams.find((t) => t.sessionTeamId === tid)) ?? '-'
   const nameOf = (mid: number | null) => (members.data ?? []).find((m) => m.memberId === mid)?.name
   const changeOpponent = async () => {
@@ -229,6 +231,7 @@ function ManualEdit({ d, reload }: { d: SessionDetail; reload: () => void }) {
 
         <section className="card stack" style={{ gap: 10 }}>
           <h2 style={{ fontSize: 15, fontWeight: 700 }}>늦게 온 사람 추가</h2>
+          <MemberSort value={memberSort} />
           <label className="field">멤버
             <select className="select" value={lateMember} onChange={(e) => setLateMember(e.target.value ? Number(e.target.value) : '')}>
               <option value="">선택하세요</option>

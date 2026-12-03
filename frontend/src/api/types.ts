@@ -359,6 +359,7 @@ export interface SessionSummary {
 }
 
 export interface MemberStat {
+  birthYear: number | null
   memberId: number
   name: string
   active: boolean

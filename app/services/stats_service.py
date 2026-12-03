@@ -156,7 +156,7 @@ def member_summaries(db: Session, club_id: int) -> list[dict]:
 def _summary_dict(m: Member, s: MemberStatSummary | None) -> dict:
     g = s.games if s else 0
     return {
-        "memberId": m.member_id, "name": m.name, "active": m.active_yn, "jerseyNumber": m.jersey_number,
+        "memberId": m.member_id, "name": m.name, "active": m.active_yn, "jerseyNumber": m.jersey_number, "birthYear": m.birth_year,
         "deleted": m.deleted_at is not None,  # 선수 상세(지난 기록 링크)에서만 true가 될 수 있음
         "games": g, "wins": s.wins if s else 0, "draws": s.draws if s else 0, "losses": s.losses if s else 0,
         "winRate": _rate(s.wins, g) if s else None,
