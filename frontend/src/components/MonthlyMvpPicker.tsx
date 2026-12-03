@@ -6,42 +6,57 @@ import { useClub, useClubEvent } from '../lib/club'
 import { useAsync } from '../lib/hooks'
 import { useToast } from '../lib/toast'
 import { Icon } from './Icon'
+import { MemberSort, useMemberSort } from './MemberSort'
 import { ErrorBox, Loading, Sheet } from './ui'
 
-function currentMonth() {
-  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).formatToParts(new Date())
-  return `${parts.find((p) => p.type === 'year')!.value}-${parts.find((p) => p.type === 'month')!.value}`
+export function MonthlyMvpPicker({ month, onSaved }: { month: string; onSaved: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const close = useCallback(() => { if (!busy) setOpen(false) }, [busy])
+  return <>
+    <button type="button" className="btn primary block" onClick={() => setOpen(true)}>
+      <Icon name="trophy" size={18} />{month} MVP 선정 · 변경
+    </button>
+    <Sheet open={open} onClose={close} labelledBy="monthly-mvp-title">
+      <div className="row between">
+        <h2 id="monthly-mvp-title">{month} MVP 선정</h2>
+        <button type="button" className="icon-btn" onClick={close} disabled={busy} aria-label="닫기"><Icon name="close" /></button>
+      </div>
+      <p className="small muted">기록실에서 보고 있는 {month}의 MVP를 선정합니다. 선수를 선택하고 선정 버튼을 누르면 발표 기사를 작성해 게시합니다.</p>
+      {open && <PlayerSelection month={month} onSaved={onSaved} busy={busy} onBusy={setBusy} />}
+    </Sheet>
+  </>
 }
 
-export function MonthlyMvpPicker({ memberId, name, onSaved }: { memberId: number; name: string; onSaved: () => void }) {
-  const [open, setOpen] = useState(false)
-  const [month, setMonth] = useState(currentMonth)
-  const [busy, setBusy] = useState(false)
-  const { slug } = useClub()
-  const latest = currentMonth()
-  const valid = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month >= '0001-01' && month <= latest
-  const close = useCallback(() => { if (!busy) setOpen(false) }, [busy])
-  return (
-    <>
-      <button type="button" className="btn primary block" onClick={() => setOpen(true)}>
-        <Icon name="trophy" size={18} />이달의 MVP선정
-      </button>
-      <Sheet open={open} onClose={close} labelledBy="monthly-mvp-title">
-        <div className="row between">
-          <h2 id="monthly-mvp-title">이달의 MVP선정</h2>
-          <button type="button" className="icon-btn" onClick={close} disabled={busy} aria-label="닫기"><Icon name="close" /></button>
-        </div>
-        <p className="small muted">{name} 선수를 선택한 달의 MVP로 선정합니다. 선정하면 발표 기사를 작성해 게시합니다.</p>
-        <label className="field">
-          선정할 달
-          <input className="input" type="month" value={month} max={latest} required disabled={busy}
-            onChange={(e) => setMonth(e.target.value)} aria-invalid={!valid} />
-        </label>
-        {!valid ? <p className="small" role="alert" style={{ color: 'var(--warn-ink)' }}>이번 달 또는 이전 달을 선택해 주세요.</p>
-          : open ? <SelectionForm key={`${slug}-${memberId}-${month}`} memberId={memberId} name={name} month={month} onSaved={onSaved} onBusy={setBusy} /> : null}
-      </Sheet>
-    </>
-  )
+function PlayerSelection({ month, onSaved, busy, onBusy }: {
+  month: string; onSaved: () => void; busy: boolean; onBusy: (value: boolean) => void
+}) {
+  const { api, slug } = useClub()
+  // 과거 월에 활동했던 비활성 선수도 선정할 수 있다. 삭제한 선수는 제외한다.
+  const members = useAsync(() => api.members(true), [api])
+  const sorting = useMemberSort()
+  const [memberId, setMemberId] = useState('')
+  const [query, setQuery] = useState('')
+  const players = (members.data ?? []).filter(m => !m.deleted)
+  const chosen = players.find(m => m.memberId === Number(memberId))
+  if (members.error) return <ErrorBox error={members.error} onRetry={members.reload} />
+  if (!members.data) return <Loading rows={2} />
+  if (!players.length) return <p className="notice gray">선정할 선수가 없습니다. 먼저 선수를 등록해 주세요.</p>
+  return <div className="stack">
+    <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }} className="stack">
+      <label className="field">선수 검색<input type="search" className="input" value={query} onChange={e => setQuery(e.target.value)} placeholder="이름 검색" /></label>
+      <MemberSort value={sorting} />
+      <label className="field">MVP로 선정할 선수
+        <select className="input" value={memberId} onChange={e => setMemberId(e.target.value)}>
+          <option value="">선수를 선택하세요</option>
+          {sorting.apply(players.filter(m => m.name.includes(query.trim()) || m.memberId === Number(memberId))).map(m =>
+            <option key={m.memberId} value={m.memberId}>{m.name}{m.jerseyNumber != null ? ` · #${m.jerseyNumber}` : ''}{m.birthYear ? ` · ${m.birthYear}년생` : ''}{!m.active ? ' · 비활성' : ''}</option>)}
+        </select>
+      </label>
+    </fieldset>
+    {chosen && <SelectionForm key={`${slug}-${month}-${chosen.memberId}`} month={month} memberId={chosen.memberId}
+      name={chosen.name} onSaved={onSaved} onBusy={onBusy} />}
+  </div>
 }
 
 function SelectionForm({ memberId, name, month, onSaved, onBusy }: {

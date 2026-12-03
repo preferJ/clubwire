@@ -1,3 +1,4 @@
+import { MonthlyMvpPicker } from './MonthlyMvpPicker'
 import { Link, useSearchParams } from 'react-router-dom'
 import { request } from '../api/client'
 import { useClub, useClubEvent } from '../lib/club'
@@ -14,7 +15,7 @@ type History = { year: number; minSessions: number; months: {
 const pointsLabel = (points: number) => `${points.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} PT`
 
 export function MvpHistory() {
-  const { slug } = useClub()
+  const { slug, isAdmin } = useClub()
   const [params, setParams] = useSearchParams()
   const currentMonth = todayIso().slice(0, 7)
   const raw = params.get('month') || ''
@@ -54,6 +55,7 @@ export function MvpHistory() {
           <span className="stack"><strong>{winner.name || '선수'}</strong><small className="muted">{winner.awardMethod === 'MANUAL' ? '운영진 선정' : '수상 기록'}</small></span>
           <strong style={{ color: 'var(--gold-ink)' }}>{pointsLabel(winner.points)}</strong>
         </Link>) : <span className="small muted">아직 선정된 MVP가 없습니다. 아래에서 월간 포인트 순위를 확인하세요.</span>}
+        {isAdmin && <MonthlyMvpPicker key={`${slug}-${selected}`} month={selected} onSaved={history.reload} />}
         {month.articleId != null && <Link className="btn block" to={`/c/${slug}/articles/${month.articleId}`} state={{ from }}>MVP 발표 기사 보기</Link>}
       </section>
       <section className="card stack" style={{ gap: 12 }}>

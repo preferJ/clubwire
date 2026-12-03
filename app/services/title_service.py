@@ -72,7 +72,7 @@ def _period(t: TitleType, d: date) -> tuple[date, date]:
 def award_title(db: Session, club_id: int, admin_id: int | None, *, title_code: str, member_id: int,
                 award_date: date | None = None, session_id: int | None = None, note: str | None = None) -> MemberTitle:
     if title_code == "MONTHLY_MVP":
-        raise BadRequest("선수 상세의 이달의 MVP선정 버튼을 사용하세요.", "USE_MONTHLY_MVP_SELECTION")
+        raise BadRequest("기록실의 MVP 기록 탭에서 해당 월의 MVP를 선정해 주세요.", "USE_MONTHLY_MVP_SELECTION")
     t = db.scalar(select(TitleType).where(TitleType.club_id == club_id, TitleType.title_code == title_code,
                                           TitleType.active_yn.is_(True)))
     if not t:
