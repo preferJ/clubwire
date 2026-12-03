@@ -640,8 +640,8 @@ def select_monthly_mvp(db: Session, club: Club, member_id: int, month: str, admi
             "articleId": article.article_id, "articleStatus": article.status, "changed": True}
 
 
-def mvp_history(db: Session, club: Club, year: int) -> dict:
-    """선정 월 기준의 공개 수상 기록. 후보 순위나 취소된 선정은 포함하지 않는다."""
+def mvp_history(db: Session, club: Club, year: int, month_number: int | None = None) -> dict:
+    """선정 월 기준의 수상 기록과 현재 확정 기록으로 계산한 월간 포인트 순위."""
     rows = db.scalars(select(MemberTitle).join(TitleType, TitleType.title_type_id == MemberTitle.title_type_id)
         .where(MemberTitle.club_id == club.club_id, TitleType.title_code == MVP_CODE,
                TitleType.active_yn.is_(True), MemberTitle.cancelled_yn.is_(False),
@@ -663,8 +663,19 @@ def mvp_history(db: Session, club: Club, year: int) -> dict:
     for article in articles:
         article_ids.setdefault(article.request_json['month'], article.article_id)
     today = local_today(club.timezone)
-    return {'year': year, 'months': [
-        {'month': (month := f'{year:04d}-{m:02d}'), 'winners': grouped.get(month, []),
-         'articleId': article_ids.get(month) if grouped.get(month) else None,
-         'future': date(year, m, 1) > today}
-        for m in range(12, 0, -1)]}
+    min_sessions = int(load_config(db, club.club_id)["MONTHLY_MVP_MIN_SESSIONS"])
+    deleted = deleted_member_ids(db, club.club_id)
+    months = []
+    for m in ([month_number] if month_number is not None else range(12, 0, -1)):
+        start, end = month_range(date(year, m, 1))
+        month = f'{year:04d}-{m:02d}'
+        future = start > today
+        points = month_points(db, club.club_id, start, end) if not future else {}
+        ranked = rank_points([p for p in points.values()
+                              if p.sessions >= min_sessions and p.win_points > 0 and p.member_id not in deleted])
+        winners = [{**w, 'points': points[w['memberId']].points if w['memberId'] in points else 0.0}
+                   for w in grouped.get(month, [])]
+        months.append({'month': month, 'winners': winners, 'future': future,
+                       'articleId': article_ids.get(month) if winners else None,
+                       'ranking': _point_candidates(db, [(rank, p) for rank, p in ranked if rank <= 3])})
+    return {'year': year, 'minSessions': min_sessions, 'months': months}
