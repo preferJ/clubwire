@@ -518,7 +518,7 @@ class TemplateArticleWriter:
         if closing:
             paras.append(closing)
         raw = {"title": title[:120], "summary": summary[:300], "body": "\n\n".join(paras), "usedInsightIds": used}
-        return validate_draft(raw, payload), raw
+        return validate_draft(raw, payload, check_grounding=False), raw
 
 
     RESULT = {"W": "승리", "D": "무승부", "L": "패배"}
@@ -582,7 +582,7 @@ class TemplateArticleWriter:
         if mvp.get("rule"):
             paras.append(f"선정 기준은 {mvp['rule']}다.")
         raw = {"title": title[:120], "summary": summary[:300], "body": "\n\n".join(paras), "usedInsightIds": []}
-        return validate_draft(raw, payload), raw
+        return validate_draft(raw, payload, check_grounding=False), raw
 
     def _monthly_mvp_manual(self, payload: dict[str, Any]):
         """관리자 선정 사실과 확인된 월간 기록만 전한다. 순위가 선정 사유라고 추측하지 않는다."""
@@ -608,7 +608,7 @@ class TemplateArticleWriter:
                      f"{names_ko(x['names'])}({x['value']}{unit.get(x.get('metric'), '')})" for x in titles]
             paras.append(f"{month} " + ", ".join(parts) + "이다.")
         raw = {"title": title, "summary": summary, "body": "\n\n".join(paras), "usedInsightIds": []}
-        return validate_draft(raw, payload), raw
+        return validate_draft(raw, payload, check_grounding=False), raw
 
     def _monthly_mvp(self, payload: dict[str, Any]):
         """이달의 MVP 발표: 상승률 · 한 달 성적 · 특히 많이 오른 경기 · 가장 크게 오른 날 · 2·3위 · 선정 기준.
@@ -669,4 +669,4 @@ class TemplateArticleWriter:
         if mvp.get("rule"):
             paras.append(f"선정 기준은 {mvp['rule']}다.")
         raw = {"title": title[:120], "summary": summary[:300], "body": "\n\n".join(paras), "usedInsightIds": []}
-        return validate_draft(raw, payload), raw
+        return validate_draft(raw, payload, check_grounding=False), raw

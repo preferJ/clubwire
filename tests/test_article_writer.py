@@ -61,7 +61,7 @@ def test_creativity_and_length_settings_are_sent(make_club, ai):
     assert kw["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
     assert kw["messages"][1]["role"] == "user"
     assert json.loads(kw["messages"][1]["content"]) == {
-        k: v for k, v in a["requestJson"].items() if k != "milestoneInsights"
+        k: v for k, v in a["requestJson"].items() if k not in ("milestoneInsights", "newsCollection")
     }
     assert a["promptVersion"] == PROMPT_VERSION
     assert a["title"] == "AI가 쓴 프리뷰" and a["basic"] is False and a["errorMessage"] is None
@@ -83,7 +83,7 @@ def test_display_only_milestone_snapshots_are_not_sent_to_ai(ai):
     original = deepcopy(payload)
     OpenAIArticleWriter().write(payload, settings.AI_ARTICLE_MODEL)
     sent = json.loads(ai.calls[-1]["messages"][1]["content"])
-    assert sent == {k: v for k, v in payload.items() if k != "milestoneInsights"}
+    assert sent == {k: v for k, v in payload.items() if k not in ("milestoneInsights", "newsCollection")}
     assert payload == original
 
 
