@@ -28,6 +28,7 @@ from app.models import (
     TitleType,
 )
 from app.models.enums import ArticleStatus, ArticleType
+from app.integrations.news import enrich
 from app.integrations.openai.writer import PROMPT_VERSION, failure_reason, get_writer, template_writer
 from app.services.config_service import load_config
 from app.services.session_service import team_rosters
@@ -66,6 +67,7 @@ def build_payload(db: Session, club: Club, session: ClubSession | None, article_
         }
 
     payload: dict[str, Any] = {
+        "editorialAsOf": to_iso(utcnow()),
         "articleType": article_type,
         "clubName": club.club_name,
         "sessionDate": session.session_date.isoformat() if session else None,
@@ -162,9 +164,11 @@ def run_generation(article_id: int) -> None:
         if session and session.deleted_at is not None:
             return
         club_id, model_name, payload = a.club_id, a.model_name, deepcopy(a.request_json or {})
+        article_created_at = a.created_at
         cfg = load_config(db, club_id)
         options = {"temperature": cfg["AI_TEMPERATURE"], "maxOutputTokens": cfg["AI_MAX_OUTPUT_TOKENS"]}
         db.rollback()
+        payload = enrich(payload, article_created_at)
         reason = None
         try:
             writer = get_writer()
@@ -182,6 +186,7 @@ def run_generation(article_id: int) -> None:
                 a = _generation_target(db, article_id, club_id)
                 if a is None:
                     return
+                a.request_json = payload
                 a.status = ArticleStatus.FAILED
                 a.error_message = f"{reason} / 기본형 작성 실패: {e2}"[:4000]
                 emit(db, a.club_id, "ARTICLE_UPDATED", {"articleId": a.article_id, "status": a.status})
@@ -191,6 +196,7 @@ def run_generation(article_id: int) -> None:
         a = _generation_target(db, article_id, club_id)
         if a is None:
             return
+        a.request_json = payload
         a.model_name = model_name
         a.title, a.summary, a.content = draft.title, draft.summary, draft.body
         a.response_json = raw
@@ -314,6 +320,7 @@ def regenerate_article(db: Session, club_id: int, article_id: int,
     if src.status == ArticleStatus.PENDING:
         raise Conflict("생성 중인 기사입니다.", "ARTICLE_PENDING")
     payload = deepcopy(src.request_json or {})
+    payload.setdefault("editorialAsOf", to_iso(src.created_at))
     if required_insight_ids is not None:
         available = {i["id"] for i in payload.get("insights", [])}
         if any(type(iid) is not int or iid <= 0 or iid not in available for iid in required_insight_ids):

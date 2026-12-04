@@ -4,6 +4,7 @@
 - 여기에는 배포 환경마다 달라지는 값(DB 접속, 비밀키, OpenAI Key, 모델명)만 둔다.
 """
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +32,15 @@ class Settings(BaseSettings):
     KAKAO_CLIENT_SECRET: str | None = Field(default=None, repr=False)
     KAKAO_REDIRECT_URI: str | None = None
     USER_TOKEN_TTL_MIN: int = Field(default=10080, ge=5, le=43200)
+
+    WIRE_ARTICLE_STYLE: Literal["TABLOID", "COLUMN"] = "TABLOID"
+    WIRE_SPICE_LEVEL: int = Field(default=4, ge=1, le=5)
+    WIRE_USE_TRENDING_NEWS: bool = True
+    WIRE_MAX_TRENDING_TOPICS: int = Field(default=3, ge=0, le=3)
+    WIRE_ARTICLE_LENGTH: Literal["SHORT", "MEDIUM", "LONG"] = "MEDIUM"
+    WIRE_NEWS_TIMEOUT_SEC: float = Field(default=2, ge=0.1, le=10)
+    WIRE_NEWS_CACHE_SEC: int = Field(default=900, ge=60, le=3600)
+    WIRE_NEWS_MAX_AGE_HOURS: int = Field(default=72, ge=1, le=168)
 
     # OpenAI (키는 서버 환경변수로만 주입한다. 브라우저/레포 금지)
     OPENAI_API_KEY: str | None = None
