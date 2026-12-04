@@ -119,3 +119,15 @@ def test_disabled_news_and_article_types(monkeypatch):
         p = news.enrich({'articleType': kind, 'insights': INSIGHTS}, NOW)
         assert p['newsContext'] == []
         assert kind in build_prompt(p)
+
+
+def test_gossip_tone_centers_achievement_without_importing_example_news():
+    prompt = build_prompt({'articleType': 'SESSION_RECAP', 'articleSettings': {'spiceLevel': 4}})
+    for requirement in ('표현의 대담함은 높이고 조롱의 강도는 낮춘다', '성취를 깎아내리지 않는다',
+                        '뉴스 제목에 없는 계약 상대', '부정형도 확인되지 않은 사실이면', '평문 한 줄'):
+        assert requirement in prompt
+    # 사용자 예시는 문체 참고다. 인물/계약액/날씨를 실제 뉴스로 주입하지 않는다.
+    for example in ('구자욱', '308억', '김영원', '20.9', 'SSG 랜더스'):
+        assert example not in prompt
+    assert 'editorialAsOf 이후 뉴스/사건은 금지' in prompt
+    assert 'usedInsightIds' in prompt

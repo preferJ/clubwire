@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import settings
 
-PROMPT_VERSION = "wire_prompt_v12"  # v12: 사실/문체 분리, 매운맛·뉴스 스냅샷
+PROMPT_VERSION = "wire_prompt_v13"  # v13: 실제 뉴스와 활약 중심의 가십, 반복 조롱 억제
 
 from app.integrations.openai.prompts import build_prompt
 
