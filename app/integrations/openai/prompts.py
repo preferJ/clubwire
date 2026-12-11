@@ -131,6 +131,22 @@ newsContext의 ID는 usedInsightIds에 넣지 않는다. 표의 이정표는 사
 쓰기 전에 숫자·단위·과거/오늘·공동 여부·도움 연결 관계·뉴스 시점을 입력과 다시 대조한다.
 """
 
+PREVIEW_EDITORIAL = """[프리뷰 전용 가십 구성]
+아직 결과가 없는 프리뷰도 기록 안내문이 아니라 스포츠 가십 칼럼으로 쓴다.
+핵심 도전 1개와 연결되는 보조 소재 1~2개를 고른다. requiredInsightIds는 이 제한보다 우선한다.
+관련 newsContext가 있으면 가장 자연스럽게 연결되는 실제 뉴스 1개를 도입 또는 첫 두 문단에 활용한다.
+확인된 뉴스의 사실과 출처를 짧게 전하고, 이번 일정의 맞대결·기록 도전·첫 출전과 대비한다.
+외부 뉴스에서 이미 일어난 반전을 우리 선수도 달성한 것처럼 옮기지 않는다. 우리 일정은 도전과 가능성으로 남긴다.
+연패 탈출 뉴스는 다음 맞대결의 반전 가능성으로, 기록 경신 뉴스는 이정표 도전으로,
+데뷔 뉴스는 첫 출전으로 연결할 수 있다. 실제 계약·몸값·흥행이 우리 팀에도 존재한다고 만들지 않는다.
+뉴스가 없거나 관련성이 약하면 최신 사건을 지어내지 않고 기록 자체의 대비와 일반적인 비유로 재미를 만든다.
+제목은 모든 선수 이름을 나열하지 말고 핵심 도전과 재치 있는 관점을 담는다. 본문은 빈 줄로 나눈 4~6문단.
+문단마다 중간 길이 문장 2~3개로 읽는 호흡을 만들고, 재치 있는 한 문장은 짧게 끊어도 된다.
+'한편', '주목된다', '관심이 쏠린다'로 기록을 계속 나열하지 않는다. 장소 안내나 전체 요약으로 끝내지 않는다.
+서로 다른 상대와의 전적은 각각 구분한다. 두 상대의 전적이 같아도 하나의 공동 맞대결 전적으로 합치지 않는다.
+선수의 반복된 패배를 웃음거리로 삼지 말고, 이번에 바뀔 수 있는 기록과 조건에서 재미를 찾는다.
+"""
+
 
 def build_prompt(payload):
     opts = payload.get('articleSettings') or {}
@@ -141,4 +157,7 @@ def build_prompt(payload):
     tone = (f'[문체] TABLOID, 매운맛 {spice}/5. ' +
             ('표현의 대담함은 높이고 조롱의 강도는 낮춘다. 실제 뉴스와 활약을 연결한 몸값·흥행 가십, 유쾌한 과장과 후킹 제목을 사용한다. 독설 누적은 금지한다.' if spice >= 4 else
              '친근한 스포츠 가십 칼럼. 낮은 강도에서는 비유를 줄이고 활약 중심의 가벼운 재치만 사용한다.')) if style == 'TABLOID' else '[문체] COLUMN. 차분한 스포츠 칼럼과 가벼운 재치. 도발적인 조롱은 쓰지 않는다.'
-    return '\n\n'.join([FACT_RULES, PERSONA, tone, EDITORIAL + f'\n권장 본문 분량: {words}.', NEWS_RULES, TYPE_RULES, OUTPUT_RULES])
+    sections = [FACT_RULES, PERSONA, tone, EDITORIAL + f'\n권장 본문 분량: {words}.', NEWS_RULES, TYPE_RULES]
+    if payload.get('articleType') == 'PRE_MATCH':
+        sections.append(PREVIEW_EDITORIAL)
+    return '\n\n'.join([*sections, OUTPUT_RULES])
