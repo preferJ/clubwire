@@ -119,3 +119,59 @@ def test_disabled_news_and_article_types(monkeypatch):
         p = news.enrich({'articleType': kind, 'insights': INSIGHTS}, NOW)
         assert p['newsContext'] == []
         assert kind in build_prompt(p)
+
+
+def test_gossip_tone_centers_achievement_without_importing_example_news():
+    prompt = build_prompt({'articleType': 'SESSION_RECAP', 'articleSettings': {'spiceLevel': 4}})
+    for requirement in ('표현의 대담함은 높이고 조롱의 강도는 낮춘다', '성취를 깎아내리지 않는다',
+                        '뉴스 제목에 없는 계약 상대', '부정형도 확인되지 않은 사실이면', '평문 한 줄'):
+        assert requirement in prompt
+    # 사용자 예시는 문체 참고다. 인물/계약액/날씨를 실제 뉴스로 주입하지 않는다.
+    for example in ('구자욱', '308억', '김영원', '20.9', 'SSG 랜더스'):
+        assert example not in prompt
+    assert 'editorialAsOf 이후 뉴스/사건은 금지' in prompt
+    assert 'usedInsightIds' in prompt
+
+
+def test_preview_collects_relevant_news_and_uses_preview_editorial(monkeypatch):
+    monkeypatch.setattr(settings, 'AI_PROVIDER', 'openai')
+    monkeypatch.setattr(settings, 'WIRE_USE_TRENDING_NEWS', True)
+    monkeypatch.setattr(settings, 'WIRE_MAX_TRENDING_TOPICS', 3)
+    monkeypatch.setattr(news, 'collect', lambda: ([item('신인 선수 데뷔전 출전')], 'ok'))
+    payload = news.enrich({'articleType': 'PRE_MATCH',
+                          'insights': [{'id': 7, 'type': 'FIRST_APPEARANCE'}]}, NOW)
+    assert len(payload['newsContext']) == 1
+    assert payload['newsContext'][0]['connection'] == 'debut'
+    prompt = build_prompt(payload)
+    assert '[프리뷰 전용 가십 구성]' in prompt
+    assert '실제 뉴스 1개를 도입 또는 첫 두 문단' in prompt
+    assert '하나의 공동 맞대결 전적으로 합치지 않는다' in prompt
+    assert '[프리뷰 전용 가십 구성]' not in build_prompt({'articleType': 'SESSION_RECAP'})
+
+
+def test_empty_preview_news_retries_without_moving_original_cutoff(monkeypatch):
+    monkeypatch.setattr(settings, 'AI_PROVIDER', 'openai')
+    monkeypatch.setattr(settings, 'WIRE_USE_TRENDING_NEWS', True)
+    monkeypatch.setattr(settings, 'WIRE_MAX_TRENDING_TOPICS', 3)
+    monkeypatch.setattr(news, 'collect', lambda: ([], 'unavailable'))
+    original = news.enrich({'articleType': 'PRE_MATCH', 'insights': INSIGHTS}, NOW)
+    assert original['newsContext'] == []
+    monkeypatch.setattr(news, 'collect', lambda: ([item(), item('FA 계약 체결',
+                        publishedAt=(NOW + timedelta(hours=1)).isoformat(),
+                        url='https://www.yna.co.kr/view/later')], 'ok'))
+    rewritten = news.enrich(original, NOW + timedelta(hours=2))
+    assert [n['id'] for n in rewritten['newsContext']] == ['n1']
+    assert rewritten['editorialAsOf'] == original['editorialAsOf']
+    assert original['newsContext'] == []  # original audit snapshot is not mutated
+    monkeypatch.setattr(news, 'collect', lambda: pytest.fail('reuse nonempty snapshot'))
+    assert news.enrich(rewritten, NOW + timedelta(hours=3))['newsContext'] == rewritten['newsContext']
+
+
+def test_empty_preview_respects_news_disabled_and_template(monkeypatch):
+    monkeypatch.setattr(news, 'collect', lambda: pytest.fail('must not fetch'))
+    monkeypatch.setattr(settings, 'WIRE_USE_TRENDING_NEWS', False)
+    p = {'articleType': 'PRE_MATCH', 'newsContext': [], 'insights': INSIGHTS}
+    assert news.enrich(p, NOW)['newsCollection']['status'] == 'disabled'
+    monkeypatch.setattr(settings, 'WIRE_USE_TRENDING_NEWS', True)
+    monkeypatch.setattr(settings, 'AI_PROVIDER', 'template')
+    assert news.enrich(p, NOW)['newsCollection']['status'] == 'template_mode'

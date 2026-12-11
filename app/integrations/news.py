@@ -27,6 +27,7 @@ ANGLES = {
     'weather': (('한파', '폭염', '추위', '더위'), ('GOAL', 'WIN_STREAK', 'JINX')),
     'economy': (('금리', '적립', '흑자', '수익'), ('WIN_STREAK', 'UNBEATEN', 'TITLE')),
     'culture': (('흥행', '관객', '시청률', '드라마'), ('NEMESIS', 'REVENGE', 'DUO')),
+    'debut': (('데뷔', '첫 출전', '첫 무대'), ('FIRST_APPEARANCE',)),
 }
 
 
@@ -141,7 +142,7 @@ def select_news(items, insights, as_of, maximum=3):
 
 
 def enrich(payload, as_of):
-    """재작성은 원본 기준 시각/뉴스를 재사용. 미보관 과거 기사에는 나중 뉴스를 붙이지 않는다."""
+    """원본 시각/뉴스를 보존한다. 뉴스가 없던 프리뷰만 원본 시각 이전 보도를 재조회한다."""
     result = deepcopy(payload)
     style = result.setdefault('articleSettings', {
         'articleStyle': settings.WIRE_ARTICLE_STYLE, 'spiceLevel': settings.WIRE_SPICE_LEVEL,
@@ -157,7 +158,8 @@ def enrich(payload, as_of):
         result['newsCollection'] = {'status': 'invalid_cutoff'}
         return result
     snapshot = result.get('newsContext')
-    if snapshot is not None:
+    retry_empty_preview = snapshot == [] and result.get('articleType') == 'PRE_MATCH'
+    if snapshot is not None and not retry_empty_preview:
         result['newsContext'] = select_news(snapshot, result.get('insights', []), cutoff, style['maxTrendingTopics']) if style['useTrendingNews'] else []
         return result
     result['newsContext'] = []
