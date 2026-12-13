@@ -321,6 +321,20 @@ def regenerate_article(db: Session, club_id: int, article_id: int,
         raise Conflict("생성 중인 기사입니다.", "ARTICLE_PENDING")
     payload = deepcopy(src.request_json or {})
     payload.setdefault("editorialAsOf", to_iso(src.created_at))
+    if src.article_type in (ArticleType.PRE_MATCH, ArticleType.SESSION_RECAP):
+        # 경기 사실은 원본 그대로, 뉴스와 편집 기준 시각은 이번 다시 쓰기 기준.
+        payload["editorialAsOf"] = to_iso(utcnow())
+        payload["refreshLatestNews"] = True
+        payload.pop("newsContext", None)
+        payload.pop("newsCollection", None)
+        opts = payload.setdefault("articleSettings", {
+            "articleStyle": settings.WIRE_ARTICLE_STYLE,
+            "spiceLevel": settings.WIRE_SPICE_LEVEL,
+            "articleLength": settings.WIRE_ARTICLE_LENGTH,
+            "newsRegion": "KR",
+        })
+        opts["useTrendingNews"] = True
+        opts["maxTrendingTopics"] = settings.WIRE_MAX_TRENDING_TOPICS or 3
     if required_insight_ids is not None:
         available = {i["id"] for i in payload.get("insights", [])}
         if any(type(iid) is not int or iid <= 0 or iid not in available for iid in required_insight_ids):
