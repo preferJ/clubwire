@@ -23,13 +23,13 @@ _LOCK = threading.Lock()
 # 사건 자체의 미래 발생, 미확인 소문, 피해 사건은 스포츠 농담 소재에서 제외.
 EXCLUDE = ('예정', '전망', '예고', '내일', '내년', '루머', '확인되지', '의혹', '사망', '참사', '성폭', '자살', '전쟁')
 ANGLES = {
-    'comeback': (('역전', '설욕', '연패 탈출', '재기', '반등', '반전', '재도약'), ('REVENGE', 'NEMESIS', 'WIN_STREAK', 'LOSING', 'STREAK')),
+    'comeback': (('역전', '설욕', '연패 탈출', '재기', '반등', '반전', '재도약'), ('REVENGE', 'NEMESIS', 'WIN_STREAK', 'LOSING', 'COMEBACK')),
     'market': (('계약', '이적', 'FA', '연봉', '영입', '몸값'), ('GOAL', 'SCORING', 'ASSIST', 'TITLE', 'DUO')),
     'record': (('신기록', '최다', '연속', '우승', '통산', '돌파', '달성', '대기록'), ('STREAK', 'MILESTONE', 'TITLE', 'GOAL', 'UNBEATEN')),
     'delivery': (('배달', '배송', '택배'), ('ASSIST', 'DUO')),
     'weather': (('한파', '폭염', '추위', '더위'), ('GOAL', 'WIN_STREAK', 'JINX')),
     'economy': (('금리', '적립', '흑자', '수익'), ('WIN_STREAK', 'UNBEATEN', 'TITLE')),
-    'culture': (('흥행', '관객', '시청률', '드라마'), ('NEMESIS', 'REVENGE', 'DUO')),
+    'culture': (('흥행', '관객', '시청률'), ('NEMESIS', 'REVENGE', 'DUO')),
     'debut': (('데뷔', '첫 출전', '첫 무대'), ('FIRST_APPEARANCE',)),
 }
 
@@ -154,8 +154,16 @@ def select_news(items, insights, as_of, maximum=3):
             continue
         matches = [angle for angle, (words, kinds) in ANGLES.items()
                    if any(w in item['title'] for w in words) and any(k in types for k in kinds)]
+        sports = any(w in item['title'] for w in ('축구', '풋살', '야구', '배구', '농구', '골프', '테니스',
+                     '당구', '선수', '대표팀', '감독', '득점', 'FA', '이적', '리그', '우승'))
+        # 기업 계약·인증을 선수 몸값/통산 기록과 단어만으로 연결하지 않는다.
+        matches = [a for a in matches if a not in ('market', 'record') or sports]
         if matches:
-            ranked.append((len(matches), item['publishedAt'], {**item, 'connection': matches[0]}))
+            angle = matches[0]
+            kinds = ANGLES[angle][1]
+            linked = [i['id'] for i in insights if any(k in i.get('type', '') for k in kinds)]
+            ranked.append((len(matches) + (3 if sports else 0), item['publishedAt'],
+                           {**item, 'connection': angle, 'matchedInsightIds': linked}))
     selected, seen_titles, seen_urls = [], [], set()
     from difflib import SequenceMatcher
     for _, _, item in sorted(ranked, key=lambda r: (r[0], r[1]), reverse=True):

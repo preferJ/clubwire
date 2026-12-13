@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import settings
 
-PROMPT_VERSION = "wire_prompt_v16"  # v16: 뉴스 사용 검증 및 요청별 감사 로그
+PROMPT_VERSION = "wire_prompt_v17"  # v17: 뉴스·기록 연결 구성과 도입 검증, 집계 범위 명시
 
 from app.integrations.openai.prompts import build_prompt
 
@@ -135,6 +135,19 @@ def validate_news_usage(raw, payload):
         anchors -= {'뉴스', '오늘', '최근', '기자', '연합뉴스', 'SBS'}
         if n['source'] not in body or sum(token in body for token in anchors) < min(2, len(anchors)) or not anchors:
             raise NewsRequirementError(f'뉴스 {nid}의 출처와 구체적인 제목 속 인물·사건·기록을 본문에 실제로 사용하세요.')
+    guide = payload.get('writingGuide') or {}
+    if guide.get('leadNewsId'):
+        lead_id = guide['leadNewsId']
+        if lead_id not in ids or not set(guide['leadInsightIds']) & set(raw.get('usedInsightIds', [])):
+            raise NewsRequirementError('writingGuide의 중심 뉴스와 연결된 선수 기록을 실제 사용하고 각 ID에 포함하세요.')
+        paragraphs = [p.strip() for p in re.split(r'\n\s*\n', raw.get('body', '')) if p.strip()]
+        if len(paragraphs) < 3:
+            raise NewsRequirementError('본문을 빈 줄로 구분한 최소 3문단으로 구성하세요. 뉴스는 도입부에서 연결하세요.')
+        n = news[lead_id]
+        anchors = set(re.findall(r'[가-힣A-Za-z0-9]{2,}', n['title'])) - {'뉴스', '오늘', '최근', '기자', '연합뉴스', 'SBS'}
+        if not any(n['source'] in p and sum(t in p for t in anchors) >= min(2, len(anchors))
+                   and any(name in p for name in guide.get('leadNames', [])) for p in paragraphs[:2]):
+            raise NewsRequirementError('뉴스를 끝에 덧붙이지 마세요. 첫 두 문단 중 한 문단 안에서 뉴스 출처·구체적인 사건과 연결 선수의 기록을 함께 전개하세요.')
 
 
 class OpenAIArticleWriter:
