@@ -31,6 +31,12 @@ def grounding_errors(raw, payload):
     values.add(float(len(subjects)))
     unknown = {n for n in NUMBER.findall(text) if float(n) not in values}
     errors = []
+    season_pattern = r'시즌\s*(?:총\s*|통산\s*)?(\d+)\s*(골|도움|경기|승|무|패)'
+    # 외부 뉴스가 실제 제공한 시즌 수치까지 금지하지 않는다.
+    season_evidence = json.dumps({'news': payload.get('newsContext'),
+                                  'season': payload.get('seasonSummary')}, ensure_ascii=False)
+    if not payload.get('seasonSummary') and set(re.findall(season_pattern, text)) - set(re.findall(season_pattern, season_evidence)):
+        errors.append('시즌 집계가 제공되지 않았습니다. 이번 일정 기록과 통산 누적 기록의 범위를 정확히 쓰세요.')
     if unknown:
         errors.append(f'입력에 없는 수치: {sorted(unknown)}')
     for quote in re.findall(r'[“"]([^”"\n]+)[”"]\s*(?:라고|고|라며|며)?\s*(?:말했|밝혔|전했|설명했|웃었)', text):

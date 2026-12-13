@@ -12,8 +12,7 @@
 - 응답 도착 전 프로세스가 중단되면 REQUESTED 행이 남아 시도 여부를 확인할 수 있다. 기사 삭제 시 로그도 FK CASCADE로 삭제된다.
 - 기능 적용 전 기사의 과거 요청 전문은 소급 복원할 수 없다. 다시 쓰기로 새 기사 버전을 만들어야 한다.
 
-관리자 기사 상세에서 **AI 요청·뉴스 수집 로그 보기**를 누르면 요청/응답 전문을 열 수 있다.
-`GET /api/clubs/{slug}/articles/{articleId}/generation-logs`는 해당 팀 관리자만 접근 가능하다. 공개 기사 응답에 로그를 포함하지 않는다.
+v17부터 화면의 로그 버튼과 HTTP 로그 조회 API를 제거했다. 로그 저장은 그대로 유지하며 아래 SQL로 DB에서만 조회한다. 기존 로그를 삭제하지 않는다.
 
 ```sql
 SELECT l.LOG_ID, l.ARTICLE_ID, l.STAGE, l.STATUS,
@@ -43,5 +42,7 @@ LIMIT 20;
 2. 백엔드 중지 후 `alembic upgrade head`
 3. `npm --prefix frontend run build`
 4. 백엔드 재시작 후 관리자에서 다시 쓰기
+
+v17의 뉴스 연결 구성 및 기록 범위 안내는 [뉴스 통합 편집](WIRE_INTEGRATED_NEWS.md)을 참고한다.
 
 이 개발 환경의 실제 RSS 요청은 ProxyError로 차단됐다. 실제 뉴스 수집 성공이나 라이브 OpenAI 문체 품질을 확인했다고 주장하지 않는다. 배포 서버의 개별 출처 응답은 새 NEWS 로그로 확인한다. 테스트는 모의 HTTP 응답과 별도 MySQL DB를 사용한다.

@@ -32,6 +32,7 @@ from app.integrations.news import enrich
 from app.integrations.openai.writer import (PROMPT_VERSION, failure_reason, get_writer, template_writer,
                                           OpenAIArticleWriter, NewsRequirementError)
 from app.wire.generation_audit import GenerationAudit
+from app.integrations.openai.editorial import prepare_editorial
 from app.services.config_service import load_config
 from app.services.session_service import team_rosters
 from app.services.common import get_session, lock_club
@@ -175,6 +176,7 @@ def run_generation(article_id: int) -> None:
                                        'refreshLatestNews': payload.get('refreshLatestNews', False),
                                        'articleSettings': payload.get('articleSettings')})
         payload = enrich(payload, article_created_at)
+        payload = prepare_editorial(payload)
         audit.finish(news_log, 'SUCCEEDED' if payload.get('newsContext') else 'EMPTY', response={
             'newsCollection': payload.get('newsCollection'), 'newsContext': payload.get('newsContext', [])})
         reason = None
@@ -184,7 +186,7 @@ def run_generation(article_id: int) -> None:
         try:
             if needs_news and not payload.get('newsContext'):
                 status = (payload.get('newsCollection') or {}).get('status', 'unknown')
-                raise NewsRequirementError(f'뉴스 연결 기사 작성 중단: 사용 가능한 뉴스 없음 ({status}). 생성 로그에서 수집 결과를 확인하세요.')
+                raise NewsRequirementError(f'뉴스 연결 기사 작성 중단: 사용 가능한 뉴스 없음 ({status}). DB의 AI_GENERATION_LOG에서 수집 결과를 확인하세요.')
             writer = get_writer()
             if isinstance(writer, OpenAIArticleWriter):
                 writer.audit = audit

@@ -103,7 +103,7 @@ def test_combo_needs_confirmed_link_and_team_satire_uses_only_results():
 
 def test_three_distinct_topics_and_positive_cache(monkeypatch):
     data = [item('역전승으로 설욕'), item('FA 계약 완료', url='https://www.yna.co.kr/view/AKR2'),
-            item('최다 연속 기록 달성', url='https://www.yna.co.kr/view/AKR3'),
+            item('축구 최다 연속 기록 달성', url='https://www.yna.co.kr/view/AKR3'),
             item('아무 관계 없는 공지', url='https://www.yna.co.kr/view/AKR4')]
     assert len(news.select_news(data, INSIGHTS, NOW)) == 3
     monkeypatch.setattr(news, '_CACHE', (news.time.monotonic() + 300, data, 'ok'))
