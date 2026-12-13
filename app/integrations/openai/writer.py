@@ -7,13 +7,15 @@
 - 창의성(temperature) · 답변 최대 길이(max_completion_tokens)는 클럽 설정(AI_TEMPERATURE / AI_MAX_OUTPUT_TOKENS)에서 받는다.
 """
 import json
+import re
+from copy import deepcopy
 from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
 
-PROMPT_VERSION = "wire_prompt_v15"  # v15: 다시 쓰기 시점 최신 뉴스와 경기 날짜 구분
+PROMPT_VERSION = "wire_prompt_v16"  # v16: 뉴스 사용 검증 및 요청별 감사 로그
 
 from app.integrations.openai.prompts import build_prompt
 
@@ -70,6 +72,11 @@ class ArticleWriterError(Exception):
     pass
 
 
+class NewsRequirementError(ArticleWriterError):
+    """뉴스 없이 성공 처리하거나 기본형으로 숨기지 않을 실패."""
+    pass
+
+
 class ArticleWriter(Protocol):
     provider: str
 
@@ -113,6 +120,23 @@ def validate_draft(raw: dict[str, Any], payload: dict[str, Any], *, check_ground
     return draft
 
 
+def validate_news_usage(raw, payload):
+    news = {n['id']: n for n in payload.get('newsContext', [])}
+    if not news:
+        return
+    ids = raw.get('usedNewsIds')
+    if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in news for i in ids):
+        raise NewsRequirementError('제공된 뉴스 1건 이상을 실제 본문에 연결하고 usedNewsIds에 해당 ID를 넣으세요.')
+    body = re.sub(r'\s+', ' ', raw.get('body', ''))
+    for nid in ids:
+        n = news[nid]
+        # ID/출처만 붙인 응답을 거부한다. 의미의 정확성을 완전히 판정하는 검사는 아니다.
+        anchors = set(re.findall(r'[가-힣A-Za-z0-9]{2,}', n.get('title', '')))
+        anchors -= {'뉴스', '오늘', '최근', '기자', '연합뉴스', 'SBS'}
+        if n['source'] not in body or sum(token in body for token in anchors) < min(2, len(anchors)) or not anchors:
+            raise NewsRequirementError(f'뉴스 {nid}의 출처와 구체적인 제목 속 인물·사건·기록을 본문에 실제로 사용하세요.')
+
+
 class OpenAIArticleWriter:
     provider = "openai"
 
@@ -121,7 +145,8 @@ class OpenAIArticleWriter:
 
         if not settings.OPENAI_API_KEY:
             raise ArticleWriterError("OPENAI_API_KEY가 설정되지 않았습니다.")
-        self.client = OpenAI(api_key=settings.OPENAI_API_KEY, timeout=settings.AI_TIMEOUT_SEC)
+        self.client = OpenAI(api_key=settings.OPENAI_API_KEY, timeout=settings.AI_TIMEOUT_SEC, max_retries=0)
+        self.audit = None
 
     def write(self, payload: dict[str, Any], model: str,
               options: dict[str, Any] | None = None) -> tuple[ArticleDraft, dict[str, Any]]:
@@ -143,15 +168,23 @@ class OpenAIArticleWriter:
                     resp = self._create(model, payload, params, last_error)
                 else:
                     raise
-            choice = resp.choices[0]
-            content = choice.message.content or ""
             try:
+                choice = resp.choices[0]
+                content = choice.message.content or ""
                 if getattr(choice, "finish_reason", None) == "length":
                     raise ArticleWriterError("답변이 최대 길이에서 잘림(답변 최대 길이 설정을 늘리세요)")
                 raw = json.loads(content)
-                return validate_draft(raw, payload), raw
+                draft = validate_draft(raw, payload)
+                validate_news_usage(raw, payload)
+                if getattr(self, 'audit', None):
+                    self.audit.finish(self._attempt_id, 'SUCCEEDED')
+                return draft, raw
             except Exception as e:  # 잘림/스키마/금칙어 위반 → 재시도
+                if getattr(self, 'audit', None):
+                    self.audit.finish(self._attempt_id, 'INVALID', error=e)
                 last_error = e
+        if isinstance(last_error, NewsRequirementError):
+            raise last_error
         raise ArticleWriterError(f"AI 응답 검증 실패: {last_error}")
 
     def _create(self, model: str, payload: dict[str, Any], params: dict[str, Any],
@@ -168,15 +201,35 @@ class OpenAIArticleWriter:
             messages.append({"role": "system", "content": f"이전 응답이 검증에 실패했습니다: {last_error}\n"
                              "오류를 수정해 기사를 다시 작성하세요. 필수 사실은 실제 기사 문장과 usedInsightIds 모두에 포함하세요."})
         messages.append({"role": "user", "content": json.dumps(ai_payload, ensure_ascii=False, default=str)})
-        return self.client.chat.completions.create(
-            model=model,
-            messages=messages,
-            response_format={
+        schema = deepcopy(ARTICLE_JSON_SCHEMA)
+        if payload.get('newsContext'):
+            schema['properties']['usedNewsIds'] = {'type': 'array', 'items': {'type': 'string'}}
+            schema['required'].append('usedNewsIds')
+            messages.insert(-1, {'role': 'system', 'content':
+                '추가 출력 필드 usedNewsIds에 본문에 실제 사용한 뉴스 ID를 넣으세요. '
+                '뉴스 최소 1건의 출처와 제목 속 구체적인 인물·사건·기록을 본문에 연결하세요. ID만 기입하면 검증 실패입니다.'})
+        request = dict(model=model, messages=messages, response_format={
                 "type": "json_schema",
-                "json_schema": {"name": "clubwire_article", "strict": True, "schema": ARTICLE_JSON_SCHEMA},
-            },
-            **params,
-        )
+                "json_schema": {"name": "clubwire_article", "strict": True, "schema": schema},
+            }, **params)
+        audit = getattr(self, 'audit', None)
+        if audit:
+            self._attempt_id = audit.start('OPENAI', request)
+        try:
+            resp = self.client.chat.completions.create(**request)
+        except Exception as e:
+            if audit:
+                audit.finish(self._attempt_id, 'FAILED', response={
+                    'errorType': type(e).__name__, 'httpStatus': getattr(e, 'status_code', None)}, error=e)
+            raise
+        if audit:
+            usage = getattr(resp, 'usage', None)
+            audit.finish(self._attempt_id, 'RECEIVED', response={
+                'id': getattr(resp, 'id', None), 'model': getattr(resp, 'model', model),
+                'usage': usage.model_dump() if usage is not None else None,
+                'choices': [{'content': c.message.content, 'finishReason': getattr(c, 'finish_reason', None)}
+                            for c in resp.choices]})
+        return resp
 
 
 def get_writer() -> ArticleWriter:

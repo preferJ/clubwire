@@ -29,7 +29,9 @@ from app.models import (
 )
 from app.models.enums import ArticleStatus, ArticleType
 from app.integrations.news import enrich
-from app.integrations.openai.writer import PROMPT_VERSION, failure_reason, get_writer, template_writer
+from app.integrations.openai.writer import (PROMPT_VERSION, failure_reason, get_writer, template_writer,
+                                          OpenAIArticleWriter, NewsRequirementError)
+from app.wire.generation_audit import GenerationAudit
 from app.services.config_service import load_config
 from app.services.session_service import team_rosters
 from app.services.common import get_session, lock_club
@@ -168,15 +170,39 @@ def run_generation(article_id: int) -> None:
         cfg = load_config(db, club_id)
         options = {"temperature": cfg["AI_TEMPERATURE"], "maxOutputTokens": cfg["AI_MAX_OUTPUT_TOKENS"]}
         db.rollback()
+        audit = GenerationAudit(article_id)
+        news_log = audit.start('NEWS', {'articleType': a.article_type, 'editorialAsOf': payload.get('editorialAsOf'),
+                                       'refreshLatestNews': payload.get('refreshLatestNews', False),
+                                       'articleSettings': payload.get('articleSettings')})
         payload = enrich(payload, article_created_at)
+        audit.finish(news_log, 'SUCCEEDED' if payload.get('newsContext') else 'EMPTY', response={
+            'newsCollection': payload.get('newsCollection'), 'newsContext': payload.get('newsContext', [])})
         reason = None
+        needs_news = (settings.ai_provider_resolved == 'openai'
+                      and payload.get('articleType') in ('PRE_MATCH', 'SESSION_RECAP')
+                      and (payload.get('articleSettings') or {}).get('useTrendingNews'))
         try:
+            if needs_news and not payload.get('newsContext'):
+                status = (payload.get('newsCollection') or {}).get('status', 'unknown')
+                raise NewsRequirementError(f'뉴스 연결 기사 작성 중단: 사용 가능한 뉴스 없음 ({status}). 생성 로그에서 수집 결과를 확인하세요.')
             writer = get_writer()
+            if isinstance(writer, OpenAIArticleWriter):
+                writer.audit = audit
             draft, raw = writer.write(payload, model_name, options)
             if writer.provider != "openai":
                 reason = "AI 키 없음(OPENAI_API_KEY)" if not settings.OPENAI_API_KEY else "AI 사용 안 함(AI_PROVIDER)"
                 model_name = TEMPLATE_MODEL
         except Exception as e:  # noqa: BLE001
+            if needs_news or isinstance(e, NewsRequirementError):
+                a = _generation_target(db, article_id, club_id)
+                if a is None:
+                    return
+                a.request_json = payload
+                a.status = ArticleStatus.FAILED
+                a.error_message = failure_reason(e)
+                emit(db, club_id, 'ARTICLE_UPDATED', {'articleId': a.article_id, 'status': a.status})
+                db.commit()
+                return
             log.warning("AI article failed, fallback to template: %s (%s)", article_id, e)
             reason = failure_reason(e)
             try:

@@ -124,3 +124,16 @@ class ArticleTag(Base):
 
     article_id: Mapped[int] = mapped_column("ARTICLE_ID", ForeignKey("AI_ARTICLE.ARTICLE_ID"), primary_key=True)
     tag_name: Mapped[str] = mapped_column("TAG_NAME", String(30), primary_key=True, index=True)
+
+
+class AiGenerationLog(TimestampMixin, Base):
+    """관리자 전용 기사 생성 감사 로그. 요청 직전 별도 트랜잭션으로 저장한다."""
+    __tablename__ = 'AI_GENERATION_LOG'
+    __table_args__ = (Index('IX_AI_GENERATION_LOG_ARTICLE_ID', 'ARTICLE_ID'),)
+    log_id: Mapped[int] = mapped_column('LOG_ID', Id, primary_key=True, autoincrement=True)
+    article_id: Mapped[int] = mapped_column('ARTICLE_ID', ForeignKey('AI_ARTICLE.ARTICLE_ID', ondelete='CASCADE'), nullable=False)
+    stage: Mapped[str] = mapped_column('STAGE', String(20), nullable=False)
+    status: Mapped[str] = mapped_column('STATUS', String(20), nullable=False)
+    request_json: Mapped[dict[str, Any] | None] = mapped_column('REQUEST_JSON', JSON)
+    response_json: Mapped[dict[str, Any] | None] = mapped_column('RESPONSE_JSON', JSON)
+    error_message: Mapped[str | None] = mapped_column('ERROR_MESSAGE', Text)

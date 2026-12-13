@@ -1,5 +1,7 @@
 # 다시 쓰기에서 최신 뉴스 수집 (wire_prompt_v15)
 
+> v16부터 뉴스 필수 모드에서 실패 시 기본형 대체 대신 FAILED로 표시합니다. 현재 로그/검증 정책은 [생성 감사 로그](WIRE_GENERATION_AUDIT.md)를 참고하세요.
+
 프리뷰(PRE_MATCH)와 마감기사(SESSION_RECAP)의 관리자 다시 쓰기는 매번 다음 순서로 동작한다.
 
 1. 경기 날짜·팀·insights·sessionSummary·관리자 필수 소재 등 기존 경기 사실을 복사한다.

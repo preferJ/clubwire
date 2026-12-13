@@ -16,6 +16,7 @@ from app.models.stats import MemberPairStat, MemberStatSummary
 from app.models.title import MemberTitle, TitleType
 from app.models.wire import (
     AiArticle,
+    AiGenerationLog,
     AiArticleInsight,
     ArticleTag,
     Insight,
@@ -40,5 +41,5 @@ __all__ = [
     "MemberStatSummary", "MemberPairStat",
     "TitleType", "MemberTitle",
     "InsightTypeConfig", "InsightConfigParam", "Insight", "InsightMember",
-    "AiArticle", "AiArticleInsight", "ArticleTag",
+    "AiGenerationLog", "AiArticle", "AiArticleInsight", "ArticleTag",
 ]
