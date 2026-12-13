@@ -175,3 +175,32 @@ def test_empty_preview_respects_news_disabled_and_template(monkeypatch):
     monkeypatch.setattr(settings, 'WIRE_USE_TRENDING_NEWS', True)
     monkeypatch.setattr(settings, 'AI_PROVIDER', 'template')
     assert news.enrich(p, NOW)['newsCollection']['status'] == 'template_mode'
+
+
+def test_forced_collection_bypasses_both_success_and_failure_cache(monkeypatch):
+    calls = []
+    def fail(*args, **kwargs):
+        calls.append(1)
+        raise httpx.ConnectError('offline')
+    monkeypatch.setattr(httpx.Client, 'stream', fail)
+    for status in ('ok', 'unavailable'):
+        monkeypatch.setattr(news, '_CACHE', (float('inf'), [item()], status))
+        news.collect()
+        before = len(calls)
+        assert news.collect(force_refresh=True) == ([], 'unavailable')
+        assert len(calls) == before + len(news.FEEDS)
+        news.collect()
+        assert len(calls) == before + len(news.FEEDS)
+
+
+def test_latest_rewrite_news_failure_is_recorded_without_reusing_old_news(monkeypatch):
+    monkeypatch.setattr(settings, 'AI_PROVIDER', 'openai')
+    monkeypatch.setattr(settings, 'WIRE_USE_TRENDING_NEWS', True)
+    monkeypatch.setattr(settings, 'WIRE_MAX_TRENDING_TOPICS', 3)
+    monkeypatch.setattr(news, 'collect', lambda **kw: ([], 'unavailable'))
+    for kind in ('PRE_MATCH', 'SESSION_RECAP'):
+        p = news.enrich({'articleType': kind, 'refreshLatestNews': True, 'insights': INSIGHTS}, NOW)
+        assert p['newsContext'] == []
+        assert p['newsCollection']['status'] == 'unavailable'
+        prompt = build_prompt(p)
+        assert '경기 당시의 뉴스·원인·선수 반응으로 쓰지 않는다' in prompt

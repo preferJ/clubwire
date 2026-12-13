@@ -88,12 +88,12 @@ def parse_feed(content):
     return items
 
 
-def collect():
+def collect(*, force_refresh=False):
     global _CACHE
     with _LOCK:
         now = time.monotonic()
         expires, cached, status = _CACHE
-        if now < expires:
+        if not force_refresh and now < expires:
             return deepcopy(cached), status
         items, successes = [], 0
         with httpx.Client(timeout=settings.WIRE_NEWS_TIMEOUT_SEC, follow_redirects=False) as client:
@@ -170,7 +170,8 @@ def enrich(payload, as_of):
         result['newsCollection']['status'] = 'template_mode'
         return result
     try:
-        items, status = collect()
+        # 관리자 다시 쓰기는 성공/실패 캐시 모두 우회해 실제 RSS를 재조회한다.
+        items, status = collect(force_refresh=True) if result.get('refreshLatestNews') else collect()
         result['newsContext'] = select_news(items, result.get('insights', []), cutoff, style['maxTrendingTopics'])
         result['newsCollection']['status'] = status if result['newsContext'] else ('no_relevant_news' if status == 'ok' else status)
     except Exception:

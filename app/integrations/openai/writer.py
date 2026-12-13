@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import settings
 
-PROMPT_VERSION = "wire_prompt_v14"  # v14: 프리뷰 뉴스 연결·도전 중심 구성
+PROMPT_VERSION = "wire_prompt_v15"  # v15: 다시 쓰기 시점 최신 뉴스와 경기 날짜 구분
 
 from app.integrations.openai.prompts import build_prompt
 

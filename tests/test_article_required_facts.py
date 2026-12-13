@@ -187,3 +187,48 @@ def test_missing_required_fact_is_included_by_fallback_or_fails(make_club, monke
         assert "필수 사실이 누락" in new["errorMessage"]
         assert new["usedInsightIds"] == []
     assert api.ok(api.get(f"/articles/{original_id}"))["content"] == "보존할 원본 본문"
+
+
+@pytest.mark.parametrize('kind', ['PRE_MATCH', 'SESSION_RECAP'])
+@pytest.mark.parametrize('had_news', [False, True])
+def test_rewrite_refreshes_news_but_preserves_game_snapshot(make_club, monkeypatch, kind, had_news):
+    from datetime import datetime, timezone
+    from app.core.config import settings
+    from app.integrations import news
+    from app.wire.article_service import regenerate_article
+    api = make_club(f'latest-{kind.lower()}-{int(had_news)}')
+    aid, original, _ = _seed_article(api)
+    old = {'id': 'old', 'title': '오래된 뉴스'}
+    original.update(articleType=kind, editorialAsOf='2026-01-01T00:00:00+00:00',
+                    newsContext=[old] if had_news else [],
+                    newsCollection={'status': 'ok' if had_news else 'unavailable'},
+                    articleSettings={'useTrendingNews': False, 'maxTrendingTopics': 0,
+                                     'articleStyle': 'COLUMN'}, requiredInsightIds=[original['insights'][0]['id']])
+    with SessionLocal() as db:
+        src = db.get(AiArticle, aid)
+        src.article_type = kind
+        src.request_json = deepcopy(original)
+        db.commit()
+        before = datetime.now(timezone.utc)
+        rewritten = regenerate_article(db, src.club_id, aid)
+        payload = deepcopy(rewritten.request_json)
+        assert news.parse_time(payload['editorialAsOf']) >= before
+        for field in ('sessionDate', 'sessionTitle', 'insights', 'teams', 'requiredInsightIds'):
+            assert payload[field] == original[field]
+        assert 'newsContext' not in payload and 'newsCollection' not in payload
+        assert payload['articleSettings']['useTrendingNews'] is True
+        assert payload['articleSettings']['maxTrendingTopics'] > 0
+        assert payload['articleSettings']['articleStyle'] == 'COLUMN'
+        assert db.get(AiArticle, aid).request_json == original
+        monkeypatch.setattr(settings, 'AI_PROVIDER', 'openai')
+        fresh = {'id': 'fresh', 'title': '신인 데뷔전 출전', 'facts': '신인 데뷔전 출전',
+                 'publishedAt': before.isoformat(), 'occurredAt': None,
+                 'source': '연합뉴스', 'url': 'https://www.yna.co.kr/view/fresh'}
+        calls = []
+        def collect(*, force_refresh=False):
+            calls.append(force_refresh)
+            return [fresh], 'ok'
+        monkeypatch.setattr(news, 'collect', collect)
+        enriched = news.enrich(payload, rewritten.created_at)
+        assert calls == [True]
+        assert [n['id'] for n in enriched['newsContext']] == ['fresh']
