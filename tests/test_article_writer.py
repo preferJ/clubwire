@@ -27,7 +27,9 @@ class FakeOpenAI:
         out = FakeOpenAI.behaviour(kw, len(FakeOpenAI.calls))
         finish = out.pop("_finish", "stop")
         msg = SimpleNamespace(content=json.dumps(out, ensure_ascii=False))
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason=finish)])
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason=finish)],
+                               usage=SimpleNamespace(model_dump=lambda: {'prompt_tokens': 100, 'completion_tokens': 50,
+                                                                        'total_tokens': 150}))
 
 
 @pytest.fixture
@@ -36,6 +38,15 @@ def ai(monkeypatch):
     monkeypatch.setattr(settings, "AI_PROVIDER", "openai")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(openai, "OpenAI", FakeOpenAI)
+    # These tests isolate model options/fallback from external news requirements.
+    from app.wire import article_service
+    original_enrich = article_service.enrich
+    def without_news(payload, as_of):
+        p = deepcopy(payload)
+        p.setdefault('articleSettings', {})['useTrendingNews'] = False
+        p['articleSettings'].setdefault('maxTrendingTopics', 3)
+        return original_enrich(p, as_of)
+    monkeypatch.setattr(article_service, 'enrich', without_news)
     FakeOpenAI.calls = []
     FakeOpenAI.behaviour = lambda kw, n: dict(GOOD)
     return FakeOpenAI
@@ -58,7 +69,8 @@ def test_creativity_and_length_settings_are_sent(make_club, ai):
     a = _preview(api)
     kw = ai.calls[-1]
     assert kw["temperature"] == 0.3 and kw["max_completion_tokens"] == 900
-    assert kw["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
+    from app.integrations.openai.prompts import build_prompt
+    assert kw["messages"][0] == {"role": "system", "content": build_prompt(a["requestJson"])}
     assert kw["messages"][1]["role"] == "user"
     assert json.loads(kw["messages"][1]["content"]) == {
         k: v for k, v in a["requestJson"].items() if k not in ("milestoneInsights", "newsCollection")

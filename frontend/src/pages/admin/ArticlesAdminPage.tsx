@@ -9,6 +9,7 @@ import { Empty, ErrorBox, Loading, Switch, Tags, TopBar } from '../../components
 import { useClub, useClubEvent } from '../../lib/club'
 import { ARTICLE_TYPE_LABEL, fmtAwardValue, fmtDateTime } from '../../lib/format'
 import { useAction, useAsync } from '../../lib/hooks'
+import { request } from '../../api/client'
 
 const TABS: { key: string; label: string; statuses: ArticleStatus[] }[] = [
   { key: 'review', label: '검토 대기', statuses: ['PENDING', 'GENERATED', 'FAILED'] },
@@ -155,6 +156,7 @@ function ArticleReviewCard({ a, open, busy, onToggle, onAction, onSaved }: {
       {open ? (
         detail.error ? <ErrorBox error={detail.error} onRetry={detail.reload} /> : !d ? <Loading rows={1} /> : (
           <>
+            <GenerationLogs articleId={a.articleId} status={a.status} />
             {editing && draft ? (
               <form className="stack" onSubmit={(e) => { e.preventDefault(); void saveDraft() }}>
                 <label className="field">제목
@@ -240,6 +242,33 @@ function ArticleReviewCard({ a, open, busy, onToggle, onAction, onSaved }: {
       </div>
     </article>
   )
+}
+
+type GenerationLog = {
+  logId: number; stage: string; status: string; createdAt: string
+  request: unknown; response: unknown; errorMessage: string | null
+}
+
+function GenerationLogs({ articleId, status }: { articleId: number; status: string }) {
+  const { slug } = useClub()
+  const [open, setOpen] = useState(false)
+  const logs = useAsync(() => open
+    ? request<GenerationLog[]>(slug, 'GET', `/articles/${articleId}/generation-logs`)
+    : Promise.resolve([]), [slug, articleId, open, status])
+  return <div className="stack" style={{ gap: 8 }}>
+    <button type="button" className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open}>
+      {open ? '생성 로그 닫기' : 'AI 요청·뉴스 수집 로그 보기'}
+    </button>
+    {open && (logs.error ? <ErrorBox error={logs.error} onRetry={logs.reload} /> : !logs.data ? <Loading rows={1} /> :
+      logs.data.length === 0 ? <p className="small muted">저장된 로그가 없습니다. 로그 기능 적용 후 생성한 기사부터 확인할 수 있습니다.</p> :
+        logs.data.map(log => <details key={log.logId}>
+          <summary>{log.stage === 'NEWS' ? '뉴스 수집' : 'AI 요청'} · {log.status} · {fmtDateTime(log.createdAt)}</summary>
+          {log.errorMessage && <p className="notice warn small">{log.errorMessage}</p>}
+          <pre className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 500, overflow: 'auto' }}>
+            {JSON.stringify({ request: log.request, response: log.response }, null, 2)}
+          </pre>
+        </details>))}
+  </div>
 }
 
 const INSIGHT_LABEL: Record<string, string> = {

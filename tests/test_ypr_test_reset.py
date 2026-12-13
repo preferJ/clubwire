@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.database import engine
-from app.models import AiArticle, Club, ClubAdmin, ClubSession, Member, MemberStatSummary, PlayerRating
+from app.models import AiArticle, AiGenerationLog, Club, ClubAdmin, ClubSession, Member, MemberStatSummary, PlayerRating
 from app.services.club_service import club_summary
 from scripts import reset_ypr_test as bootstrap
 from tests.test_article_writer import _preview
@@ -28,6 +28,9 @@ def test_reset_is_scoped_and_restorable(make_club, db, tmp_path):
     admin_hash = db.scalar(select(ClubAdmin.password_hash).where(ClubAdmin.club_id == club.club_id))
     api.ok(api.patch("/admin/config", {"values": {"MATCH_DURATION_SEC": 720}}))
     before = bootstrap.preview_reset(db, club)
+    old_log_ids = list(db.scalars(select(AiGenerationLog.log_id).where(
+        AiGenerationLog.article_id.in_([old_article['articleId'], regenerated['articleId']]))))
+    assert old_log_ids
     assert _count(db, Member, club.club_id) == 6
     assert bootstrap.preview_reset(db, club) == before
     result = bootstrap.reset_club(db, club, tmp_path)
@@ -45,6 +48,7 @@ def test_reset_is_scoped_and_restorable(make_club, db, tmp_path):
     assert _count(db, MemberStatSummary, club.club_id) == 23
     assert _count(db, ClubSession, club.club_id) == 0
     assert _count(db, AiArticle, club.club_id) == 1
+    assert not list(db.scalars(select(AiGenerationLog.log_id).where(AiGenerationLog.log_id.in_(old_log_ids))))
     notice = api.ok(api.get(f"/articles/{result['article_id']}", admin=False))
     assert notice["articleType"] == "NOTICE" and notice["status"] == "PUBLISHED"
     assert notice["title"] == "YPR clubWire 테스트 기간 돌입"
@@ -75,6 +79,7 @@ def test_reset_is_scoped_and_restorable(make_club, db, tmp_path):
     assert list(db.scalars(select(Member.member_id).where(Member.club_id == club.club_id).order_by(Member.member_id))) == original_ids
     assert _count(db, AiArticle, club.club_id) == 2
     assert db.get(AiArticle, regenerated["articleId"]).parent_article_id == old_article["articleId"]
+    assert set(db.scalars(select(AiGenerationLog.log_id).where(AiGenerationLog.log_id.in_(old_log_ids)))) == set(old_log_ids)
     assert _count(db, Member, other_club.club_id) == 6
 
 

@@ -13,16 +13,19 @@ from xml.etree import ElementTree
 import httpx
 from app.core.config import settings
 
-FEEDS = tuple(f'https://www.yna.co.kr/rss/{section}.xml' for section in ('sports', 'entertainment', 'culture', 'economy'))
-SOURCE_HOSTS = {'www.yna.co.kr', 'yna.co.kr'}
+FEEDS = tuple(f'https://www.yna.co.kr/rss/{section}.xml' for section in ('sports', 'entertainment', 'culture', 'economy')) + (
+    'https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=07',
+)
+SOURCE_NAMES = {'www.yna.co.kr': '연합뉴스', 'yna.co.kr': '연합뉴스', 'news.sbs.co.kr': 'SBS'}
+SOURCE_HOSTS = set(SOURCE_NAMES)
 _CACHE = (0.0, [], 'empty')
 _LOCK = threading.Lock()
 # 사건 자체의 미래 발생, 미확인 소문, 피해 사건은 스포츠 농담 소재에서 제외.
 EXCLUDE = ('예정', '전망', '예고', '내일', '내년', '루머', '확인되지', '의혹', '사망', '참사', '성폭', '자살', '전쟁')
 ANGLES = {
-    'comeback': (('역전', '설욕', '연패 탈출', '재기'), ('REVENGE', 'NEMESIS', 'WIN_STREAK', 'LOSING', 'STREAK')),
-    'market': (('계약', '이적', 'FA', '연봉'), ('GOAL', 'SCORING', 'ASSIST', 'TITLE', 'DUO')),
-    'record': (('신기록', '최다', '연속', '우승'), ('STREAK', 'MILESTONE', 'TITLE', 'GOAL', 'UNBEATEN')),
+    'comeback': (('역전', '설욕', '연패 탈출', '재기', '반등', '반전', '재도약'), ('REVENGE', 'NEMESIS', 'WIN_STREAK', 'LOSING', 'STREAK')),
+    'market': (('계약', '이적', 'FA', '연봉', '영입', '몸값'), ('GOAL', 'SCORING', 'ASSIST', 'TITLE', 'DUO')),
+    'record': (('신기록', '최다', '연속', '우승', '통산', '돌파', '달성', '대기록'), ('STREAK', 'MILESTONE', 'TITLE', 'GOAL', 'UNBEATEN')),
     'delivery': (('배달', '배송', '택배'), ('ASSIST', 'DUO')),
     'weather': (('한파', '폭염', '추위', '더위'), ('GOAL', 'WIN_STREAK', 'JINX')),
     'economy': (('금리', '적립', '흑자', '수익'), ('WIN_STREAK', 'UNBEATEN', 'TITLE')),
@@ -66,12 +69,12 @@ def valid_item(item, as_of):
         for m, d in re.findall(r'(\d{1,2})월\s*(\d{1,2})일', title):
             if datetime(as_of.year, int(m), int(d), tzinfo=timezone.utc).date() > as_of.date():
                 return False
-        return bool(title) and item.get('source') == '연합뉴스'
+        return bool(title) and item.get('source') == SOURCE_NAMES[p.hostname]
     except (ValueError, TypeError, KeyError, OverflowError):
         return False
 
 
-def parse_feed(content):
+def parse_feed(content, source='연합뉴스'):
     if len(content) > 1_000_000 or b'<!DOCTYPE' in content.upper() or b'<!ENTITY' in content.upper():
         raise ValueError('unsafe feed')
     root = ElementTree.fromstring(content)
@@ -83,9 +86,16 @@ def parse_feed(content):
         except (ValueError, TypeError, AttributeError, OverflowError):
             continue
         items.append({'id': sha256(url.encode()).hexdigest()[:16], 'title': title, 'url': url,
-                      'source': '연합뉴스', 'publishedAt': published, 'occurredAt': None,
+                      'source': source, 'publishedAt': published, 'occurredAt': None,
                       'timeBasis': 'published_report', 'facts': title})
     return items
+
+
+class CollectionStatus(str):
+    def __new__(cls, value, details=None):
+        obj = super().__new__(cls, value)
+        obj.details = details or {}
+        return obj
 
 
 def collect(*, force_refresh=False):
@@ -94,23 +104,44 @@ def collect(*, force_refresh=False):
         now = time.monotonic()
         expires, cached, status = _CACHE
         if not force_refresh and now < expires:
-            return deepcopy(cached), status
-        items, successes = [], 0
+            return deepcopy(cached), CollectionStatus(status, {**getattr(status, 'details', {}), 'cached': True})
+        items, successes, feeds = [], 0, []
         with httpx.Client(timeout=settings.WIRE_NEWS_TIMEOUT_SEC, follow_redirects=False) as client:
             for url in FEEDS:
+                started = time.monotonic()
+                detail = {'url': url, 'source': SOURCE_NAMES[urlsplit(url).hostname]}
                 try:
-                    with client.stream('GET', url, headers={'User-Agent': 'Clubwire/1.0 RSS'}) as response:
-                        response.raise_for_status()
-                        content = bytearray()
-                        for chunk in response.iter_bytes():
-                            content.extend(chunk)
-                            if len(content) > 1_000_000:
-                                raise ValueError('feed too large')
-                    items.extend(parse_feed(bytes(content)))
-                    successes += 1
-                except (httpx.HTTPError, ValueError, ElementTree.ParseError):
-                    continue
-        status = 'ok' if successes else 'unavailable'
+                    target = url
+                    for redirect in range(3):
+                        with client.stream('GET', target, headers={'User-Agent': 'Clubwire/1.0 RSS'}) as response:
+                            detail['httpStatus'] = response.status_code
+                            if response.is_redirect:
+                                from urllib.parse import urljoin
+                                nxt = urljoin(target, response.headers.get('location', ''))
+                                parsed = urlsplit(nxt)
+                                if (redirect == 2 or parsed.scheme != 'https' or parsed.username or parsed.password
+                                        or SOURCE_NAMES.get(parsed.hostname) != detail['source']):
+                                    raise ValueError('untrusted feed redirect')
+                                target = nxt
+                                continue
+                            response.raise_for_status()
+                            content = bytearray()
+                            for chunk in response.iter_bytes():
+                                content.extend(chunk)
+                                if len(content) > 1_000_000:
+                                    raise ValueError('feed too large')
+                        parsed_items = parse_feed(bytes(content), detail['source'])
+                        items.extend(parsed_items)
+                        detail.update(status='ok', itemCount=len(parsed_items))
+                        successes += 1
+                        break
+                except (httpx.HTTPError, ValueError, ElementTree.ParseError) as exc:
+                    detail.update(status='failed', errorType=type(exc).__name__)
+                finally:
+                    detail['elapsedMs'] = round((time.monotonic() - started) * 1000)
+                    feeds.append(detail)
+        status = CollectionStatus('ok' if successes else 'unavailable',
+                                  {'feeds': feeds, 'candidateCount': len(items), 'cached': False})
         _CACHE = (now + (settings.WIRE_NEWS_CACHE_SEC if successes else 60), items, status)
         return deepcopy(items), status
 
@@ -173,7 +204,10 @@ def enrich(payload, as_of):
         # 관리자 다시 쓰기는 성공/실패 캐시 모두 우회해 실제 RSS를 재조회한다.
         items, status = collect(force_refresh=True) if result.get('refreshLatestNews') else collect()
         result['newsContext'] = select_news(items, result.get('insights', []), cutoff, style['maxTrendingTopics'])
-        result['newsCollection']['status'] = status if result['newsContext'] else ('no_relevant_news' if status == 'ok' else status)
+        result['newsCollection'].update(getattr(status, 'details', {}))
+        result['newsCollection']['selectedCount'] = len(result['newsContext'])
+        result['newsCollection']['eligibleCount'] = sum(valid_item(i, cutoff) for i in items)
+        result['newsCollection']['status'] = str(status) if result['newsContext'] else ('no_relevant_news' if status == 'ok' else status)
     except Exception:
         result['newsCollection']['status'] = 'unavailable'
     return result

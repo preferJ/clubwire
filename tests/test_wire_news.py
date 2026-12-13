@@ -50,10 +50,10 @@ def test_failure_negative_cache_and_no_network_in_template(monkeypatch):
     monkeypatch.setattr(httpx.Client, 'stream', fail)
     assert news.collect() == ([], 'unavailable')
     assert news.collect() == ([], 'unavailable')
-    assert len(calls) == 4
+    assert len(calls) == len(news.FEEDS)
     monkeypatch.setattr(settings, 'AI_PROVIDER', 'template')
     payload = news.enrich({'articleType': 'SESSION_RECAP', 'insights': INSIGHTS}, NOW)
-    assert payload['newsContext'] == [] and len(calls) == 4
+    assert payload['newsContext'] == [] and len(calls) == len(news.FEEDS)
 
 
 def test_snapshot_keeps_original_cutoff_and_fallback(monkeypatch):

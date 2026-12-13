@@ -1,15 +1,28 @@
 """The Wire: 기사(공개는 게시본만) / Insight(관리자)."""
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.api.deps import admin_dep, club_dep, optional_admin, schedule_articles
 from app.core.database import get_db
 from app.core.security import AdminPrincipal
-from app.models import Club
+from app.models import Club, AiGenerationLog
+from app.core.timeutil import to_iso
 from app.schemas.requests import ArticleRegenerateRequest, ArticleUpdate
 from app.wire import article_service
 
 router = APIRouter(tags=["wire"])
+
+
+@router.get('/articles/{article_id}/generation-logs', summary='관리자 기사 생성 요청·응답 로그')
+def generation_logs(article_id: int, club: Club = Depends(club_dep),
+                    admin: AdminPrincipal = Depends(admin_dep), db: Session = Depends(get_db)):
+    article_service.get_article(db, club.club_id, article_id, admin=True)
+    rows = db.scalars(select(AiGenerationLog).where(AiGenerationLog.article_id == article_id)
+                      .order_by(AiGenerationLog.log_id))
+    return [{'logId': r.log_id, 'stage': r.stage, 'status': r.status,
+             'request': r.request_json, 'response': r.response_json, 'errorMessage': r.error_message,
+             'createdAt': to_iso(r.created_at)} for r in rows]
 
 
 @router.get("/articles", summary="기사 목록(공개: 게시본 / 관리자: all=true면 전체)")
